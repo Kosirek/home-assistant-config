@@ -1,0 +1,194 @@
+blueprint:
+  name: Zaawansowany System Alarmowy z Kodem PIN
+  description: >
+    Obsługuje 3 listy czujników, automatyczne uzbrajanie ze strefy oraz panel
+    alarmowy wymagający kodu PIN przy rozbrajaniu.
+  domain: automation
+  input:
+    # --- SEKCJA 1: CZUJNIKI ---
+    door_window_sensors:
+      name: 1. Czujniki otwarcia (drzwi / okna)
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+          multiple: true
+
+    motion_presence_sensors:
+      name: 2. Czujniki ruchu i obecności
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+          multiple: true
+
+    camera_person_sensors:
+      name: 3. Czujniki wykrycia obecności na kamerach
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+          multiple: true
+
+    # --- SEKCJA 2: CENTRALKA ALARMOWA I STREFA ---
+    alarm_panel:
+      name: Encja centralki alarmowej (Wymagana)
+      description: Wybierz encję alarm_control_panel.alarm_domowy utworzoną w configuration.yaml.
+      selector:
+        entity:
+          domain: alarm_control_panel
+
+    tracked_device:
+      name: Urządzenie do automatycznego uzbrajania (Opcjonalne)
+      default: ""
+      selector:
+        entity:
+          domain: device_tracker
+
+    home_zone:
+      name: Strefa domowa
+      default: zone.home
+      selector:
+        entity:
+          domain: zone
+
+    # --- SEKCJA 3: POWIADOMIENIA ---
+    notify_services:
+      name: Lista usług powiadomień (urządzenia i e-mail)
+      default: "notify.notify"
+      selector:
+        text:
+
+    cooldown_seconds:
+      name: Odstęp między kolejnymi powiadomieniami (sekundy)
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+
+    alarm_title:
+      name: Tytuł powiadomienia alarmowego
+      default: "🚨 ALARM! Wykryto naruszenie!"
+      selector:
+        text:
+
+mode: restart
+max_exceeded: silent
+
+variables:
+  var_doors: !input door_window_sensors
+  var_motions: !input motion_presence_sensors
+  var_cameras: !input camera_person_sensors
+  var_all_sensors: "{{ var_doors + var_motions + var_cameras }}"
+  var_alarm: !input alarm_panel
+  var_device: !input tracked_device
+  var_zone: !input home_zone
+  var_notify_raw: !input notify_services
+  var_title: !input alarm_title
+
+trigger:
+  # 1. Naruszenie któregokolwiek z czujników
+  - platform: state
+    entity_id: !input door_window_sensors
+    to: "on"
+    id: "breach"
+  - platform: state
+    entity_id: !input motion_presence_sensors
+    to: "on"
+    id: "breach"
+  - platform: state
+    entity_id: !input camera_person_sensors
+    to: "on"
+    id: "breach"
+
+  # 2. Zmiana obecności w strefie
+  - platform: state
+    entity_id: !input tracked_device
+    id: "presence_change"
+
+  # 3. Rozbrojenie alarmu kodem PIN (natychmiast przerywa pętlę)
+  - platform: state
+    entity_id: !input alarm_panel
+    to: "disarmed"
+    id: "disarmed"
+
+action:
+  - choose:
+      # SCENARIUSZ A: Automatyczne uzbrajanie/rozbrajanie po strefie
+      - conditions:
+          - condition: trigger
+            id: "presence_change"
+          - condition: template
+            value_template: "{{ var_device != '' and var_device is not none }}"
+        sequence:
+          - choose:
+              # Wyjście ze strefy -> Uzbrój
+              - conditions:
+                  - condition: template
+                    value_template: >
+                      {% set zone_name = state_attr(var_zone, 'friendly_name') %}
+                      {{ trigger.from_state.state in ['home', zone_name] and trigger.to_state.state not in ['home', zone_name] }}
+                sequence:
+                  - service: alarm_control_panel.alarm_arm_away
+                    target:
+                      entity_id: !input alarm_panel
+              # Powrót do strefy -> Rozbrój (wywołanie usługi z backendu omija konieczność wpisywania PINu na telefonie)
+              - conditions:
+                  - condition: template
+                    value_template: >
+                      {% set zone_name = state_attr(var_zone, 'friendly_name') %}
+                      {{ trigger.to_state.state in ['home', zone_name] }}
+                sequence:
+                  - service: alarm_control_panel.alarm_disarm
+                    target:
+                      entity_id: !input alarm_panel
+                    data:
+                      code: "1234" # <-- Wpisz ten sam PIN co w configuration.yaml, jeśli automatyczny powrót ma rozbrajać alarm
+
+      # SCENARIUSZ B: Naruszenie czujnika przy uzbrojonym alarmie
+      - conditions:
+          - condition: trigger
+            id: "breach"
+          - condition: template
+            value_template: "{{ states(var_alarm) in ['armed_away', 'armed_home', 'armed_night', 'triggered'] }}"
+        sequence:
+          # Przełączenie centralki w stan wzbudzony (triggered)
+          - service: alarm_control_panel.alarm_trigger
+            target:
+              entity_id: !input alarm_panel
+
+          # Pętla powiadomień - działa dopóki centralka NIE zostanie rozbrojona kodem PIN
+          - repeat:
+              while:
+                - condition: template
+                  value_template: "{{ states(var_alarm) != 'disarmed' }}"
+                - condition: template
+                  value_template: >
+                    {{ expand(var_all_sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+              sequence:
+                - repeat:
+                    for_each: >
+                      {% set services = var_notify_raw.split(',') | map('trim') | reject('eq', '') | list %}
+                      {{ services }}
+                    sequence:
+                      - service: "{{ repeat.item }}"
+                        data:
+                          title: "{{ var_title }}"
+                          message: >
+                            {% set active = expand(var_all_sensors) | selectattr('state', 'eq', 'on') | map(attribute='name') | list %}
+                            Naruszenie wykryte przez: {{ active | join(', ') }}.
+                            Czas: {{ now().strftime('%H:%M:%S') }}.
+                          data:
+                            ttl: 0
+                            priority: high
+                            push:
+                              sound:
+                                name: default
+                                critical: 1
+                                volume: 1.0
+
+                - delay:
+                    seconds: !input cooldown_seconds
