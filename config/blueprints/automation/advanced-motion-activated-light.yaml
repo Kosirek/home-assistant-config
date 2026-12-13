@@ -1,9 +1,10 @@
 blueprint:
-  name: Zaawansowane sterowanie światłem (z wieloma czujnikami resetu)
+  name: Zaawansowane sterowanie światłem (LUX lub Ciemno/Jasno)
   description: >
-    Steruje światłem na podstawie obecności, natężenia LUX oraz harmonogramów. 
-    Oferuje opóźnienie wyłączenia, detekcję ręcznego włączenia (blokada ruchu) 
-    oraz maksymalny czas świecenia z możliwością resetu wielu czujników/urządzeń.
+    Steruje światłem na podstawie obecności, natężenia oświetlenia (zarówno czujników LUX, 
+    jak i czujników tekstowych/binarnych typu Shelly ciemno/jasno) oraz harmonogramów. 
+    Oferuje opóźnienie wyłączenia, detekcję ręcznego włączenia oraz maksymalny czas świecenia 
+    z możliwością resetu wielu czujników.
   domain: automation
   input:
     # --- ENCJE PODSTAWOWE ---
@@ -75,24 +76,27 @@ blueprint:
           entity:
             domain: [button, switch]
 
-    # --- REAKCJA NA NATĘŻENIE OŚWIETLENIA (LUX) ---
+    # --- REAKCJA NA OŚWIETLENIE (LUX LUB CIEMNO/JASNO) ---
     use_lux_check:
-      name: Reakcja na natężenie oświetlenia (LUX)
-      description: Światło zapala się tylko poniżej ustawionego progu LUX.
+      name: Sprawdzaj poziom oświetlenia przed włączeniem
+      description: Światło zapali się tylko wtedy, gdy w pomieszczeniu jest wystarczająco ciemno.
       default: true
       selector:
         boolean: {}
 
     illuminance_sensor:
-      name: Czujnik natężenia światła (LUX)
-      default: []
+      name: Czujnik oświetlenia (LUX lub Ciemno/Jasno)
+      description: >
+        Wybierz czujnik podający wartość w LUX (sensor) lub stan oświetlenia (sensor tekstowy 
+        Shelly 'dark'/'twilight'/'bright' albo binary_sensor typu 'light').
+      default: ""
       selector:
         entity:
-          domain: sensor
-          device_class: illuminance
+          domain: [sensor, binary_sensor]
 
     illuminance_threshold:
-      name: Próg natężenia światła (LUX)
+      name: Próg natężenia światła (tylko dla czujników LUX)
+      description: Ignorowane, jeśli wybrany czujnik podaje stan tekstowy (np. Shelly) lub binarny.
       default: 18
       selector:
         number:
@@ -100,6 +104,22 @@ blueprint:
           max: 1000
           unit_of_measurement: "lx"
           mode: slider
+
+    shelly_dark_states:
+      name: Stany uznawane za "ciemno" (dla czujników tekstowych, np. Shelly)
+      description: >
+        Wybierz, przy jakich stanach tekstowych czujnika światło ma się włączać 
+        (nie dotyczy czujników LUX oraz binary_sensor).
+      default: ["dark"]
+      selector:
+        select:
+          multiple: true
+          custom_value: true
+          options:
+            - label: Ciemno (dark)
+              value: dark
+            - label: Półmrok (twilight)
+              value: twilight
 
     # --- HARMONOGRAM 1 (Pon-Czw, Nie) ---
     schedule_1_after:
@@ -174,24 +194,40 @@ blueprint:
 mode: restart
 max_exceeded: silent
 
-trigger:
-  - trigger: state
-    entity_id: !input presence_sensor
-    id: presence_change
-  - trigger: numeric_state
-    entity_id: !input illuminance_sensor
-    below: !input illuminance_threshold
-    id: lux_change
-
 variables:
   use_lux: !input use_lux_check
   lux_sensor: !input illuminance_sensor
   lux_limit: !input illuminance_threshold
+  dark_states: !input shelly_dark_states
   manual_override: !input enable_manual_override
   max_time_active: !input enable_max_time
   max_time_min: !input max_on_time
   reset_target: !input sensor_reset_target
   delay_sec: !input off_delay
+  is_dark_enough: >
+    {% if not use_lux or lux_sensor in ['', [], none] %}
+      true
+    {% else %}
+      {% set raw_state = states(lux_sensor) %}
+      {% if raw_state in ['unknown', 'unavailable', 'none'] %}
+        true
+      {% elif lux_sensor.startswith('binary_sensor.') %}
+        {# W Home Assistant binary_sensor (device_class: light) ma stan 'on' gdy jest jasno, a 'off' gdy ciemno #}
+        {{ raw_state == 'off' }}
+      {% elif raw_state | is_number %}
+        {{ raw_state | float < lux_limit }}
+      {% else %}
+        {{ raw_state | lower in (dark_states | map('lower') | list) }}
+      {% endif %}
+    {% endif %}
+
+trigger:
+  - trigger: state
+    entity_id: !input presence_sensor
+    id: presence_change
+  - trigger: state
+    entity_id: !input illuminance_sensor
+    id: lux_change
 
 action:
   # 1. WŁĄCZENIE ŚWIATŁA PRZEZ CZUJNIK RUCHU
@@ -200,16 +236,7 @@ action:
         entity_id: !input presence_sensor
         state: "on"
       - condition: template
-        value_template: >
-          {% if use_lux %}
-            {% if lux_sensor != [] and states(lux_sensor) not in ['unknown', 'unavailable'] %}
-              {{ states(lux_sensor) | float < lux_limit }}
-            {% else %}
-              true
-            {% endif %}
-          {% else %}
-            true
-          {% endif %}
+        value_template: "{{ is_dark_enough }}"
       - condition: or
         conditions:
           - condition: time
