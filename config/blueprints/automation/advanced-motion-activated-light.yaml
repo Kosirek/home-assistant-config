@@ -1,10 +1,10 @@
 blueprint:
   name: Zaawansowane sterowanie światłem (LUX lub Ciemno/Jasno)
   description: >
-    Steruje światłem na podstawie obecności, natężenia oświetlenia (zarówno czujników LUX, 
-    jak i czujników tekstowych/binarnych typu Shelly ciemno/jasno) oraz harmonogramów. 
-    Oferuje opóźnienie wyłączenia, detekcję ręcznego włączenia oraz maksymalny czas świecenia 
-    z możliwością resetu wielu czujników.
+    Steruje światłem na podstawie obecności, natężenia oświetlenia (zarówno czujników LUX,
+    jak i czujników tekstowych/binarnych typu Shelly ciemno/jasno) oraz harmonogramów.
+    Oferuje opóźnienie wyłączenia, detekcję ręcznego włączenia, maksymalny czas świecenia
+    z możliwością resetu wielu czujników oraz konfigurację zachowania przy niedostępnym czujniku światła.
   domain: automation
   input:
     # --- ENCJE PODSTAWOWE ---
@@ -40,7 +40,7 @@ blueprint:
     enable_manual_override:
       name: Obsługa ręcznego włączenia (Blokada)
       description: >
-        Jeśli włączysz tę opcję, ręczne włączenie światła (np. z przycisku/aplikacji) 
+        Jeśli włączysz tę opcję, ręczne włączenie światła (np. z przycisku/aplikacji)
         zablokuje automatyczne gaszenie i sterowanie ruchem aż do ręcznego wyłączenia.
       default: false
       selector:
@@ -68,7 +68,7 @@ blueprint:
     sensor_reset_target:
       name: Encje / Urządzenia do resetu (Opcjonalnie)
       description: >
-        Możesz wybrać wiele przycisków resetu (button) lub przełączników zasilania (switch) 
+        Możesz wybrać wiele przycisków resetu (button) lub przełączników zasilania (switch)
         czujników obecności. Automatyzacja wywoła reset na wszystkich wskazanych obiektach.
       default: {}
       selector:
@@ -84,10 +84,19 @@ blueprint:
       selector:
         boolean: {}
 
+    ignore_unavailable_lux:
+      name: Ignoruj czujnik oświetlenia, gdy jest niedostępny (nie zapalaj)
+      description: >
+        Włączone (domyślnie): gdy czujnik ma stan 'unavailable' lub 'unknown', światło NIE zapali się.
+        Wyłączone: przy niedostępnym czujniku światło zapali się na podstawie samego ruchu.
+      default: true
+      selector:
+        boolean: {}
+
     illuminance_sensor:
       name: Czujnik oświetlenia (LUX lub Ciemno/Jasno)
       description: >
-        Wybierz czujnik podający wartość w LUX (sensor) lub stan oświetlenia (sensor tekstowy 
+        Wybierz czujnik podający wartość w LUX (sensor) lub stan oświetlenia (sensor tekstowy
         Shelly 'dark'/'twilight'/'bright' albo binary_sensor typu 'light').
       default: ""
       selector:
@@ -108,7 +117,7 @@ blueprint:
     shelly_dark_states:
       name: Stany uznawane za "ciemno" (dla czujników tekstowych, np. Shelly)
       description: >
-        Wybierz, przy jakich stanach tekstowych czujnika światło ma się włączać 
+        Wybierz, przy jakich stanach tekstowych czujnika światło ma się włączać
         (nie dotyczy czujników LUX oraz binary_sensor).
       default: ["dark"]
       selector:
@@ -196,6 +205,7 @@ max_exceeded: silent
 
 variables:
   use_lux: !input use_lux_check
+  ignore_unavail: !input ignore_unavailable_lux
   lux_sensor: !input illuminance_sensor
   lux_limit: !input illuminance_threshold
   dark_states: !input shelly_dark_states
@@ -205,19 +215,20 @@ variables:
   reset_target: !input sensor_reset_target
   delay_sec: !input off_delay
   is_dark_enough: >
-    {% if not use_lux or lux_sensor in ['', [], none] %}
+    {% if not use_lux %}
       true
+    {% elif lux_sensor in ['', [], none] %}
+      {{ not ignore_unavail }}
     {% else %}
-      {% set raw_state = states(lux_sensor) %}
-      {% if raw_state in ['unknown', 'unavailable', 'none'] %}
-        true
+      {% set raw_state = states(lux_sensor) | lower %}
+      {% if raw_state in ['unknown', 'unavailable', 'none', ''] %}
+        {{ not ignore_unavail }}
       {% elif lux_sensor.startswith('binary_sensor.') %}
-        {# W Home Assistant binary_sensor (device_class: light) ma stan 'on' gdy jest jasno, a 'off' gdy ciemno #}
         {{ raw_state == 'off' }}
       {% elif raw_state | is_number %}
         {{ raw_state | float < lux_limit }}
       {% else %}
-        {{ raw_state | lower in (dark_states | map('lower') | list) }}
+        {{ raw_state in (dark_states | map('lower') | list) }}
       {% endif %}
     {% endif %}
 
@@ -227,6 +238,9 @@ trigger:
     id: presence_change
   - trigger: state
     entity_id: !input illuminance_sensor
+    not_to:
+      - "unknown"
+      - "unavailable"
     id: lux_change
 
 action:
@@ -259,7 +273,7 @@ action:
     then:
       - delay:
           seconds: "{{ delay_sec }}"
-      
+
       - if:
           - condition: state
             entity_id: !input presence_sensor
@@ -284,7 +298,7 @@ action:
           minutes: "{{ max_time_min }}"
       - action: homeassistant.turn_off
         target: !input light_target
-      
+
       # Jeśli zdefiniowano jakiekolwiek cele do resetu:
       - if:
           - condition: template
