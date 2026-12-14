@@ -1,0 +1,292 @@
+blueprint:
+  name: Zaawansowany włącznik czasowy (Interwał z oknem + Harmonogram + Multi-Alarm)
+  description: >
+    Steruje przekaźnikiem/włącznikiem na trzy sposoby:
+    1) cyklicznie (co X minut lub o stałej minucie godziny) z opcjonalnym oknem rano-wieczór,
+    2) w stałym oknie czasowym rano-wieczór,
+    3) priorytetowo po wykryciu stanu ON przez którykolwiek z wybranych czujników binarnych (np. gazu, dymu).
+  domain: automation
+  input:
+    target_switch:
+      name: Urządzenie wykonawcze (włącznik)
+      description: Encja switch, którą automatyzacja ma sterować.
+      selector:
+        entity:
+          domain: switch
+
+    # --- SEKCJA 1: TRYB CYKLICZNY ---
+    enable_periodic:
+      name: 1. Włącz tryb okresowy (cykliczny)
+      default: false
+      selector:
+        boolean:
+    periodic_mode:
+      name: Sposób wyzwalania okresowego
+      description: Wybierz, czy cykl ma biec co X minut od północy, czy zawsze o konkretnej minucie każdej godziny.
+      default: interval
+      selector:
+        select:
+          options:
+            - label: Co określoną liczbę minut (np. co 30 min)
+              value: interval
+            - label: W konkretnej minucie każdej godziny (np. XX:15)
+              value: fixed_minute
+    periodic_interval_minutes:
+      name: Interwał (co ile minut załączać)
+      description: Używane tylko dla trybu "Co określoną liczbę minut". Zakres 1-59 min.
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 59
+          unit_of_measurement: min
+    periodic_fixed_minute:
+      name: Minuta godziny (0-59)
+      description: Używane tylko dla trybu "W konkretnej minucie". Np. 15 oznacza 01:15, 02:15 itd.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 59
+          unit_of_measurement: min
+    periodic_duration_minutes:
+      name: Czas pracy w trybie okresowym
+      description: Po ilu minutach wyłączyć urządzenie po załączeniu cyklicznym.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: min
+    enable_periodic_window:
+      name: Ogranicz tryb okresowy do godzin (Rano / Wieczór)
+      description: Gdy włączone, cykle uruchamiają się tylko między wybraną godziną poranną a wieczorną.
+      default: false
+      selector:
+        boolean:
+    periodic_start_time:
+      name: Tryb okresowy - godzina startu (rano)
+      default: "08:00:00"
+      selector:
+        time:
+    periodic_end_time:
+      name: Tryb okresowy - godzina końca (wieczorem)
+      description: Po tej godzinie nowe cykle nie startują, a aktywny cykl zostaje przerwany.
+      default: "20:00:00"
+      selector:
+        time:
+
+    # --- SEKCJA 2: HARMONOGRAM DZIENNY (CIĄGŁY) ---
+    enable_schedule:
+      name: 2. Włącz stały harmonogram (Rano / Wieczór)
+      description: Załącza urządzenie na stałe rano i wyłącza wieczorem.
+      default: false
+      selector:
+        boolean:
+    morning_on_time:
+      name: Stały harmonogram - godzina załączenia rano
+      default: "07:00:00"
+      selector:
+        time:
+    evening_off_time:
+      name: Stały harmonogram - godzina wyłączenia wieczorem
+      default: "21:00:00"
+      selector:
+        time:
+
+    # --- SEKCJA 3: CZUJNIKI BEZPIECZEŃSTWA ---
+    enable_safety_sensor:
+      name: 3. Włącz sterowanie z czujników binarnych (np. gaz, dym)
+      default: false
+      selector:
+        boolean:
+    safety_sensors:
+      name: Czujniki binarne (alarmowe)
+      description: Załączy włącznik natychmiast po wykryciu stanu ON przez którykolwiek z wybranych czujników.
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+          multiple: true
+    safety_off_delay:
+      name: Opóźnienie wyłączenia po ustaniu alarmu (sekundy)
+      description: Ile sekund odczekać po powrocie wszystkich czujników do stanu OFF przed wyłączeniem przekaźnika.
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+
+mode: parallel
+max: 10
+
+variables:
+  v_target: !input target_switch
+  v_enable_periodic: !input enable_periodic
+  v_periodic_mode: !input periodic_mode
+  v_interval: !input periodic_interval_minutes
+  v_fixed_min: !input periodic_fixed_minute
+  v_duration: !input periodic_duration_minutes
+  v_enable_per_win: !input enable_periodic_window
+  v_per_start: !input periodic_start_time
+  v_per_end: !input periodic_end_time
+  v_enable_schedule: !input enable_schedule
+  v_morning: !input morning_on_time
+  v_evening: !input evening_off_time
+  v_enable_safety: !input enable_safety_sensor
+  v_sensors: !input safety_sensors
+  v_safety_delay: !input safety_off_delay
+
+trigger:
+  # Wyzwalacz co 1 minutę obsługuje cykle
+  - platform: time_pattern
+    minutes: "/1"
+    id: "periodic_tick"
+
+  # Wyzwalacz końca okna trybu okresowego
+  - platform: time
+    at: !input periodic_end_time
+    id: "periodic_window_end"
+
+  # Wyzwalacze stałego harmonogramu dziennego
+  - platform: time
+    at: !input morning_on_time
+    id: "schedule_on"
+  - platform: time
+    at: !input evening_off_time
+    id: "schedule_off"
+
+  # Wyzwalacze czujników bezpieczeństwa (lista encji)
+  - platform: state
+    entity_id: !input safety_sensors
+    to: "on"
+    id: "safety_alarm_on"
+  - platform: state
+    entity_id: !input safety_sensors
+    to: "off"
+    for:
+      seconds: !input safety_off_delay
+    id: "safety_alarm_off"
+
+action:
+  - choose:
+      # 1. PRIORYTET NAJWYŻSZY: Wykrycie gazu / alarmu na którymkolwiek czujniku
+      - conditions:
+          - condition: trigger
+            id: "safety_alarm_on"
+          - condition: template
+            value_template: "{{ v_enable_safety and (v_sensors | length > 0) }}"
+        sequence:
+          - service: switch.turn_on
+            target:
+              entity_id: "{{ v_target }}"
+
+      # Wyłączenie po ustaniu alarmu (tylko gdy WSZYSTKIE czujniki są OFF i brak stałego harmonogramu)
+      - conditions:
+          - condition: trigger
+            id: "safety_alarm_off"
+          - condition: template
+            value_template: "{{ v_enable_safety and (v_sensors | length > 0) }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: >
+                  {% set now_t = now().strftime('%H:%M:%S') %}
+                  {% set in_sched = (v_morning <= now_t < v_evening) if v_morning < v_evening else (now_t >= v_morning or now_t < v_evening) %}
+                  {% set any_alarm = expand(v_sensors) | selectattr('state', 'eq', 'on') | list | count > 0 %}
+                  {{ not (v_enable_schedule and in_sched) and not any_alarm }}
+            then:
+              - service: switch.turn_off
+                target:
+                  entity_id: "{{ v_target }}"
+
+      # 2. STAŁY HARMONOGRAM RANO (Załączenie)
+      - conditions:
+          - condition: trigger
+            id: "schedule_on"
+          - condition: template
+            value_template: "{{ v_enable_schedule }}"
+        sequence:
+          - service: switch.turn_on
+            target:
+              entity_id: "{{ v_target }}"
+
+      # 3. STAŁY HARMONOGRAM WIECZÓR (Wyłączenie - zablokowane, jeśli jakikolwiek czujnik zgłasza alarm)
+      - conditions:
+          - condition: trigger
+            id: "schedule_off"
+          - condition: template
+            value_template: "{{ v_enable_schedule }}"
+          - condition: template
+            value_template: >
+              {% set any_alarm = v_enable_safety and (v_sensors | length > 0) and (expand(v_sensors) | selectattr('state', 'eq', 'on') | list | count > 0) %}
+              {{ not any_alarm }}
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: "{{ v_target }}"
+
+      # 4. KONIEC OKNA TRYBU OKRESOWEGO (Twarde wyłączenie wieczorem, jeśli brak alarmów i stałego harmonogramu)
+      - conditions:
+          - condition: trigger
+            id: "periodic_window_end"
+          - condition: template
+            value_template: "{{ v_enable_periodic and v_enable_per_win }}"
+          - condition: template
+            value_template: >
+              {% set now_t = now().strftime('%H:%M:%S') %}
+              {% set in_sched = (v_morning <= now_t < v_evening) if v_morning < v_evening else (now_t >= v_morning or now_t < v_evening) %}
+              {% set any_alarm = v_enable_safety and (v_sensors | length > 0) and (expand(v_sensors) | selectattr('state', 'eq', 'on') | list | count > 0) %}
+              {{ not (v_enable_schedule and in_sched) and not any_alarm }}
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: "{{ v_target }}"
+
+      # 5. TRYB OKRESOWY (Cykliczny)
+      - conditions:
+          - condition: trigger
+            id: "periodic_tick"
+          - condition: template
+            value_template: "{{ v_enable_periodic }}"
+          # Sprawdzenie okna czasowego dla trybu okresowego
+          - condition: template
+            value_template: >
+              {% if not v_enable_per_win %}
+                true
+              {% else %}
+                {% set now_t = now().strftime('%H:%M:%S') %}
+                {% if v_per_start < v_per_end %}
+                  {{ v_per_start <= now_t < v_per_end }}
+                {% else %}
+                  {{ now_t >= v_per_start or now_t < v_per_end }}
+                {% endif %}
+              {% endif %}
+          # Sprawdzenie minuty wyzwalania
+          - condition: template
+            value_template: >
+              {% set mins_since_midnight = now().hour * 60 + now().minute %}
+              {% if v_periodic_mode == 'interval' %}
+                {{ mins_since_midnight % (v_interval | int) == 0 }}
+              {% else %}
+                {{ now().minute == (v_fixed_min | int) }}
+              {% endif %}
+        sequence:
+          - service: switch.turn_on
+            target:
+              entity_id: "{{ v_target }}"
+          - delay:
+              minutes: "{{ v_duration | int }}"
+          # Wyłącz tylko wtedy, gdy żaden czujnik nie zgłasza alarmu i nie jesteśmy w oknie stałego harmonogramu
+          - if:
+              - condition: template
+                value_template: >
+                  {% set now_t = now().strftime('%H:%M:%S') %}
+                  {% set in_sched = (v_morning <= now_t < v_evening) if v_morning < v_evening else (now_t >= v_morning or now_t < v_evening) %}
+                  {% set any_alarm = v_enable_safety and (v_sensors | length > 0) and (expand(v_sensors) | selectattr('state', 'eq', 'on') | list | count > 0) %}
+                  {{ not (v_enable_schedule and in_sched) and not any_alarm }}
+            then:
+              - service: switch.turn_off
+                target:
+                  entity_id: "{{ v_target }}"
