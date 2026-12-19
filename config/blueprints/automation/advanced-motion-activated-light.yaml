@@ -9,12 +9,13 @@ blueprint:
   input:
     # --- ENCJE PODSTAWOWE ---
     presence_sensor:
-      name: Czujnik obecności / ruchu (Binary Sensor)
-      description: Encja wykrywająca obecność (stan 'on').
+      name: Czujniki obecności / ruchu (Binary Sensor)
+      description: Światło reaguje na dowolny wybrany czujnik wykrywający obecność (stan 'on').
       selector:
         entity:
           domain: binary_sensor
           device_class: [occupancy, motion]
+          multiple: true
 
     light_target:
       name: Światło / Przełącznik
@@ -204,6 +205,7 @@ mode: restart
 max_exceeded: silent
 
 variables:
+  motion_sensors: !input presence_sensor
   use_lux: !input use_lux_check
   ignore_unavail: !input ignore_unavailable_lux
   lux_sensor: !input illuminance_sensor
@@ -246,9 +248,9 @@ trigger:
 action:
   # 1. WŁĄCZENIE ŚWIATŁA PRZEZ CZUJNIK RUCHU
   - if:
-      - condition: state
-        entity_id: !input presence_sensor
-        state: "on"
+      - condition: template
+        value_template: >
+          {{ expand(motion_sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}
       - condition: template
         value_template: "{{ is_dark_enough }}"
       - condition: or
@@ -267,17 +269,17 @@ action:
 
   # 2. PROCES WYŁĄCZANIA (Z UWZGLĘDNIENIEM OPÓŹNIENIA I STANU MANUALNEGO)
   - if:
-      - condition: state
-        entity_id: !input presence_sensor
-        state: "off"
+      - condition: template
+        value_template: >
+          {{ expand(motion_sensors) | selectattr('state', 'eq', 'on') | list | count == 0 }}
     then:
       - delay:
           seconds: "{{ delay_sec }}"
 
       - if:
-          - condition: state
-            entity_id: !input presence_sensor
-            state: "off"
+          - condition: template
+            value_template: >
+              {{ expand(motion_sensors) | selectattr('state', 'eq', 'on') | list | count == 0 }}
           - condition: template
             value_template: >
               {% if manual_override %}
