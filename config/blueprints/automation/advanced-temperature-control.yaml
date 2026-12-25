@@ -1,23 +1,24 @@
 blueprint:
-  name: Zaawansowane sterowanie piecem CO (Pogoda, Harmonogram, Strefy)
+  name: Advanced Central Heating Boiler Control (Weather, Schedule, Zones)
   description: >
-    Steruje piecem (stycznik/przełącznik/kocioł) w oparciu o stan wielu głowic/termostatów,
-    temperaturę zewnętrzną, sezon grzewczy oraz harmonogramy czasowe z wbudowaną histerezą.
+    Controls the heating boiler (contactor/switch/furnace) based on multiple
+    TRVs/thermostats, outdoor temperature, heating season, and time schedules
+    with built-in hysteresis.
   domain: automation
   input:
-    # --- WYJŚCIE STERUJĄCE PIECEM ---
+    # --- BOILER CONTROL OUTPUT ---
     boiler_switch:
-      name: Przełącznik / Stycznik pieca
-      description: Encja włączająca kocioł/piec CO (switch lub input_boolean).
+      name: Boiler switch / contactor
+      description: Entity turning the heating boiler/furnace on and off (switch or input_boolean).
       selector:
         target:
           entity:
             domain: [switch, input_boolean]
 
-    # --- STREFY I TERMOSTATY ---
+    # --- ZONES AND THERMOSTATS ---
     climate_entities:
-      name: Głowice / Termostaty (Climate)
-      description: Wybierz termostaty z pomieszczeń. Piec załączy się, gdy którykolwiek zgłosi zapotrzebowanie na ciepło (stan 'heating').
+      name: TRVs / Thermostats (Climate)
+      description: Select room thermostats. The boiler turns on when any reports heat demand (state 'heating').
       default: []
       selector:
         entity:
@@ -25,8 +26,8 @@ blueprint:
           multiple: true
 
     temp_sensors:
-      name: Dodatkowe czujniki temperatury wewnątrz
-      description: opcjonalnie - czujniki do wyliczenia średniej temperatury w domu.
+      name: Additional indoor temperature sensors
+      description: Optional - sensors used to calculate the average indoor temperature.
       default: []
       selector:
         entity:
@@ -35,8 +36,8 @@ blueprint:
           multiple: true
 
     target_indoor_temp:
-      name: Minimalna oczekiwana temperatura wewnątrz (°C)
-      description: Jeśli średnia z czujników wewnętrznych spadnie poniżej tej wartości, piec wystartuje.
+      name: Minimum target indoor temperature (°C)
+      description: If the average indoor sensor temperature drops below this value, the boiler starts.
       default: 20.5
       selector:
         number:
@@ -46,10 +47,10 @@ blueprint:
           unit_of_measurement: "°C"
           mode: slider
 
-    # --- WARUNKI ZEWNĘTRZNE I POGODA ---
+    # --- OUTDOOR CONDITIONS AND WEATHER ---
     outdoor_temp_sensor:
-      name: Czujnik temperatury zewnętrznej
-      description: Służy do blokowania grzania, gdy na zewnątrz jest ciepło.
+      name: Outdoor temperature sensor
+      description: Used to block heating when it is warm outside.
       default: []
       selector:
         entity:
@@ -57,8 +58,8 @@ blueprint:
           device_class: temperature
 
     max_outdoor_temp_for_heating:
-      name: Próg temperatury zewnętrznej (°C)
-      description: Powyżej tej temperatury zewnętrznej piec NIE załączy się (zabezpieczenie lato/wiosna).
+      name: Outdoor temperature threshold (°C)
+      description: Above this outdoor temperature, the boiler will NOT turn on (summer/spring cutoff).
       default: 16.0
       selector:
         number:
@@ -69,86 +70,86 @@ blueprint:
           mode: slider
 
     heating_season_entity:
-      name: Encja Sezonu Grzewczego (Opcjonalnie)
-      description: Przełącznik (input_boolean) lub czujnik sezonu (season). Jeśli wyłączony, piec nie zadziała.
+      name: Heating season entity (Optional)
+      description: Toggle (input_boolean) or season sensor (season). If off, the boiler will not run.
       default: []
       selector:
         entity:
 
-    # --- HARMONOGRAM 1 (Dni powszednie) ---
+    # --- SCHEDULE 1 (Weekdays) ---
     schedule_1_after:
-      name: "Harmonogram 1: Start"
+      name: "Schedule 1: Start"
       default: "05:30:00"
       selector:
         time: {}
 
     schedule_1_before:
-      name: "Harmonogram 1: Stop"
+      name: "Schedule 1: Stop"
       default: "22:00:00"
       selector:
         time: {}
 
     schedule_1_days:
-      name: "Harmonogram 1: Dni"
+      name: "Schedule 1: Days"
       default: [mon, tue, wed, thu, fri]
       selector:
         select:
           multiple: true
           options:
-            - label: Poniedziałek
+            - label: Monday
               value: mon
-            - label: Wtorek
+            - label: Tuesday
               value: tue
-            - label: Środa
+            - label: Wednesday
               value: wed
-            - label: Czwartek
+            - label: Thursday
               value: thu
-            - label: Piątek
+            - label: Friday
               value: fri
-            - label: Sobota
+            - label: Saturday
               value: sat
-            - label: Niedziela
+            - label: Sunday
               value: sun
 
-    # --- HARMONOGRAM 2 (Weekend) ---
+    # --- SCHEDULE 2 (Weekend) ---
     schedule_2_after:
-      name: "Harmonogram 2: Start"
+      name: "Schedule 2: Start"
       default: "06:30:00"
       selector:
         time: {}
 
     schedule_2_before:
-      name: "Harmonogram 2: Stop"
+      name: "Schedule 2: Stop"
       default: "23:00:00"
       selector:
         time: {}
 
     schedule_2_days:
-      name: "Harmonogram 2: Dni"
+      name: "Schedule 2: Days"
       default: [sat, sun]
       selector:
         select:
           multiple: true
           options:
-            - label: Poniedziałek
+            - label: Monday
               value: mon
-            - label: Wtorek
+            - label: Tuesday
               value: tue
-            - label: Środa
+            - label: Wednesday
               value: wed
-            - label: Czwartek
+            - label: Thursday
               value: thu
-            - label: Piątek
+            - label: Friday
               value: fri
-            - label: Sobota
+            - label: Saturday
               value: sat
-            - label: Niedziela
+            - label: Sunday
               value: sun
 
-    # --- HISTEREZA I MINIMALNY CZAS PRACY ---
+    # --- HYSTERESIS AND MINIMUM RUN TIME ---
     min_run_time:
-      name: Minimalny czas pracy pieca (minuty)
-      description: Zapobiega zbyt częstemu taktowaniu kocioła (ochrona palnika/pompy).
+      name: Minimum boiler run time (minutes)
+      description: Prevents frequent short-cycling (burner/pump protection).
       default: 10
       selector:
         number:
@@ -178,9 +179,9 @@ variables:
   min_run: !input min_run_time
 
 action:
-  # 1. SPRAWDZENIE GLOBALNYCH WARUNKÓW BLOKUJĄCYCH (Sezon + Pogoda zewnętrzna + Harmonogram)
+  # 1. CHECK GLOBAL BLOCKING CONDITIONS (Season + Outdoor weather + Schedule)
   - if:
-      # Czy sezon grzewczy jest aktywny?
+      # Is heating season active?
       - condition: template
         value_template: >
           {% if season_entity != [] and states(season_entity) not in ['unknown', 'unavailable'] %}
@@ -188,7 +189,7 @@ action:
           {% else %}
             true
           {% endif %}
-      # Czy temperatura zewnętrzna pozwala na grzanie?
+      # Does outdoor temperature allow heating?
       - condition: template
         value_template: >
           {% if outdoor_sensor != [] and states(outdoor_sensor) not in ['unknown', 'unavailable'] %}
@@ -196,7 +197,7 @@ action:
           {% else %}
             true
           {% endif %}
-      # Czy mieścimy się w którymś z harmonogramów?
+      # Are we within either schedule?
       - condition: or
         conditions:
           - condition: time
@@ -209,7 +210,7 @@ action:
             weekday: !input schedule_2_days
 
     then:
-      # 2. EVALUACJA ZAPOTRZEBOWANIA NA CIEPŁO
+      # 2. EVALUATE HEAT DEMAND
       - variables:
           heat_demanded_by_climate: >
             {% if climates != [] %}
@@ -230,7 +231,7 @@ action:
             {% endif %}
           should_heat: "{{ heat_demanded_by_climate or heat_demanded_by_temp }}"
 
-      # 3. STEROWANIE PIECEM
+      # 3. BOILER CONTROL
       - if:
           - condition: template
             value_template: "{{ should_heat }}"
@@ -238,13 +239,13 @@ action:
           - action: homeassistant.turn_on
             target: !input boiler_switch
         else:
-          # Przed wyłączeniem upewnij się, że przetrzymano minimalny czas pracy
+          # Wait minimum run time before turning off
           - delay:
               minutes: "{{ min_run }}"
           - action: homeassistant.turn_off
             target: !input boiler_switch
 
     else:
-      # Jeśli warunki globalne (pogoda/harmonogram/sezon) NIE są spełnione -> Wyłącz piec
+      # If global conditions (weather/schedule/season) are NOT met -> Turn off boiler
       - action: homeassistant.turn_off
         target: !input boiler_switch

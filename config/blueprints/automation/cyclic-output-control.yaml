@@ -1,39 +1,39 @@
 blueprint:
-  name: Zaawansowany włącznik czasowy (Interwał z oknem + Harmonogram + Multi-Alarm)
+  name: Advanced Timer Switch (Windowed Interval + Schedule + Multi-Alarm)
   description: >
-    Steruje przekaźnikiem/włącznikiem na trzy sposoby:
-    1) cyklicznie (co X minut lub o stałej minucie godziny) z opcjonalnym oknem rano-wieczór,
-    2) w stałym oknie czasowym rano-wieczór,
-    3) priorytetowo po wykryciu stanu ON przez którykolwiek z wybranych czujników binarnych (np. gazu, dymu).
+    Controls a relay/switch in three ways:
+    1) periodically (every X minutes or at a fixed minute of each hour) with an optional morning-evening window,
+    2) on a continuous daily morning-evening schedule,
+    3) with highest priority when any selected binary sensor turns ON (e.g., gas, smoke).
   domain: automation
   input:
     target_switch:
-      name: Urządzenie wykonawcze (włącznik)
-      description: Encja switch, którą automatyzacja ma sterować.
+      name: Output device (switch)
+      description: Switch entity controlled by this automation.
       selector:
         entity:
           domain: switch
 
-    # --- SEKCJA 1: TRYB CYKLICZNY ---
+    # --- SECTION 1: PERIODIC MODE ---
     enable_periodic:
-      name: 1. Włącz tryb okresowy (cykliczny)
+      name: 1. Enable periodic (cyclic) mode
       default: false
       selector:
         boolean:
     periodic_mode:
-      name: Sposób wyzwalania okresowego
-      description: Wybierz, czy cykl ma biec co X minut od północy, czy zawsze o konkretnej minucie każdej godziny.
+      name: Periodic trigger mode
+      description: Choose whether the cycle runs every X minutes from midnight or at a fixed minute of every hour.
       default: interval
       selector:
         select:
           options:
-            - label: Co określoną liczbę minut (np. co 30 min)
+            - label: Every N minutes (e.g., every 30 min)
               value: interval
-            - label: W konkretnej minucie każdej godziny (np. XX:15)
+            - label: At a fixed minute of each hour (e.g., XX:15)
               value: fixed_minute
     periodic_interval_minutes:
-      name: Interwał (co ile minut załączać)
-      description: Używane tylko dla trybu "Co określoną liczbę minut". Zakres 1-59 min.
+      name: Interval (minutes between activations)
+      description: Used only for "Every N minutes" mode. Range 1-59 min.
       default: 30
       selector:
         number:
@@ -41,8 +41,8 @@ blueprint:
           max: 59
           unit_of_measurement: min
     periodic_fixed_minute:
-      name: Minuta godziny (0-59)
-      description: Używane tylko dla trybu "W konkretnej minucie". Np. 15 oznacza 01:15, 02:15 itd.
+      name: Minute of the hour (0-59)
+      description: Used only for "At a fixed minute" mode. E.g., 15 means 01:15, 02:15, etc.
       default: 0
       selector:
         number:
@@ -50,8 +50,8 @@ blueprint:
           max: 59
           unit_of_measurement: min
     periodic_duration_minutes:
-      name: Czas pracy w trybie okresowym
-      description: Po ilu minutach wyłączyć urządzenie po załączeniu cyklicznym.
+      name: Run duration in periodic mode
+      description: Minutes to keep the device ON after a periodic activation.
       default: 5
       selector:
         number:
@@ -59,58 +59,58 @@ blueprint:
           max: 240
           unit_of_measurement: min
     enable_periodic_window:
-      name: Ogranicz tryb okresowy do godzin (Rano / Wieczór)
-      description: Gdy włączone, cykle uruchamiają się tylko między wybraną godziną poranną a wieczorną.
+      name: Limit periodic mode to time window (Morning / Evening)
+      description: When enabled, cycles run only between the selected start and end times.
       default: false
       selector:
         boolean:
     periodic_start_time:
-      name: Tryb okresowy - godzina startu (rano)
+      name: Periodic mode - start time (morning)
       default: "08:00:00"
       selector:
         time:
     periodic_end_time:
-      name: Tryb okresowy - godzina końca (wieczorem)
-      description: Po tej godzinie nowe cykle nie startują, a aktywny cykl zostaje przerwany.
+      name: Periodic mode - end time (evening)
+      description: After this time, new cycles will not start and any active cycle is stopped.
       default: "20:00:00"
       selector:
         time:
 
-    # --- SEKCJA 2: HARMONOGRAM DZIENNY (CIĄGŁY) ---
+    # --- SECTION 2: CONTINUOUS DAILY SCHEDULE ---
     enable_schedule:
-      name: 2. Włącz stały harmonogram (Rano / Wieczór)
-      description: Załącza urządzenie na stałe rano i wyłącza wieczorem.
+      name: 2. Enable continuous daily schedule (Morning / Evening)
+      description: Turns the device ON in the morning and OFF in the evening.
       default: false
       selector:
         boolean:
     morning_on_time:
-      name: Stały harmonogram - godzina załączenia rano
+      name: Daily schedule - morning turn-on time
       default: "07:00:00"
       selector:
         time:
     evening_off_time:
-      name: Stały harmonogram - godzina wyłączenia wieczorem
+      name: Daily schedule - evening turn-off time
       default: "21:00:00"
       selector:
         time:
 
-    # --- SEKCJA 3: CZUJNIKI BEZPIECZEŃSTWA ---
+    # --- SECTION 3: SAFETY SENSORS ---
     enable_safety_sensor:
-      name: 3. Włącz sterowanie z czujników binarnych (np. gaz, dym)
+      name: 3. Enable control from binary sensors (e.g., gas, smoke)
       default: false
       selector:
         boolean:
     safety_sensors:
-      name: Czujniki binarne (alarmowe)
-      description: Załączy włącznik natychmiast po wykryciu stanu ON przez którykolwiek z wybranych czujników.
+      name: Binary sensors (alarm)
+      description: Turns the switch ON immediately when any selected sensor turns ON.
       default: []
       selector:
         entity:
           domain: binary_sensor
           multiple: true
     safety_off_delay:
-      name: Opóźnienie wyłączenia po ustaniu alarmu (sekundy)
-      description: Ile sekund odczekać po powrocie wszystkich czujników do stanu OFF przed wyłączeniem przekaźnika.
+      name: Turn-off delay after alarm clears (seconds)
+      description: Seconds to wait after all sensors return to OFF before turning off the relay.
       default: 60
       selector:
         number:
@@ -139,17 +139,17 @@ variables:
   v_safety_delay: !input safety_off_delay
 
 trigger:
-  # Wyzwalacz co 1 minutę obsługuje cykle
+  # 1-minute trigger drives periodic cycles
   - platform: time_pattern
     minutes: "/1"
     id: "periodic_tick"
 
-  # Wyzwalacz końca okna trybu okresowego
+  # Trigger for end of periodic time window
   - platform: time
     at: !input periodic_end_time
     id: "periodic_window_end"
 
-  # Wyzwalacze stałego harmonogramu dziennego
+  # Continuous daily schedule triggers
   - platform: time
     at: !input morning_on_time
     id: "schedule_on"
@@ -157,7 +157,7 @@ trigger:
     at: !input evening_off_time
     id: "schedule_off"
 
-  # Wyzwalacze czujników bezpieczeństwa (lista encji)
+  # Safety sensor triggers (entity list)
   - platform: state
     entity_id: !input safety_sensors
     to: "on"
@@ -171,7 +171,7 @@ trigger:
 
 action:
   - choose:
-      # 1. PRIORYTET NAJWYŻSZY: Wykrycie gazu / alarmu na którymkolwiek czujniku
+      # 1. HIGHEST PRIORITY: Gas / alarm detected on any sensor
       - conditions:
           - condition: trigger
             id: "safety_alarm_on"
@@ -182,7 +182,7 @@ action:
             target:
               entity_id: "{{ v_target }}"
 
-      # Wyłączenie po ustaniu alarmu (tylko gdy WSZYSTKIE czujniki są OFF i brak stałego harmonogramu)
+      # Turn off after alarm clears (only when ALL sensors are OFF and outside daily schedule)
       - conditions:
           - condition: trigger
             id: "safety_alarm_off"
@@ -201,7 +201,7 @@ action:
                 target:
                   entity_id: "{{ v_target }}"
 
-      # 2. STAŁY HARMONOGRAM RANO (Załączenie)
+      # 2. DAILY SCHEDULE MORNING (Turn on)
       - conditions:
           - condition: trigger
             id: "schedule_on"
@@ -212,7 +212,7 @@ action:
             target:
               entity_id: "{{ v_target }}"
 
-      # 3. STAŁY HARMONOGRAM WIECZÓR (Wyłączenie - zablokowane, jeśli jakikolwiek czujnik zgłasza alarm)
+      # 3. DAILY SCHEDULE EVENING (Turn off - blocked if any safety sensor is active)
       - conditions:
           - condition: trigger
             id: "schedule_off"
@@ -227,7 +227,7 @@ action:
             target:
               entity_id: "{{ v_target }}"
 
-      # 4. KONIEC OKNA TRYBU OKRESOWEGO (Twarde wyłączenie wieczorem, jeśli brak alarmów i stałego harmonogramu)
+      # 4. END OF PERIODIC WINDOW (Hard turn-off in the evening if no alarms and outside daily schedule)
       - conditions:
           - condition: trigger
             id: "periodic_window_end"
@@ -244,13 +244,13 @@ action:
             target:
               entity_id: "{{ v_target }}"
 
-      # 5. TRYB OKRESOWY (Cykliczny)
+      # 5. PERIODIC (CYCLIC) MODE
       - conditions:
           - condition: trigger
             id: "periodic_tick"
           - condition: template
             value_template: "{{ v_enable_periodic }}"
-          # Sprawdzenie okna czasowego dla trybu okresowego
+          # Check periodic mode time window
           - condition: template
             value_template: >
               {% if not v_enable_per_win %}
@@ -263,7 +263,7 @@ action:
                   {{ now_t >= v_per_start or now_t < v_per_end }}
                 {% endif %}
               {% endif %}
-          # Sprawdzenie minuty wyzwalania
+          # Check trigger minute
           - condition: template
             value_template: >
               {% set mins_since_midnight = now().hour * 60 + now().minute %}
@@ -278,7 +278,7 @@ action:
               entity_id: "{{ v_target }}"
           - delay:
               minutes: "{{ v_duration | int }}"
-          # Wyłącz tylko wtedy, gdy żaden czujnik nie zgłasza alarmu i nie jesteśmy w oknie stałego harmonogramu
+          # Turn off only when no safety sensor is active and outside daily schedule
           - if:
               - condition: template
                 value_template: >

@@ -1,16 +1,17 @@
 blueprint:
-  name: Zaawansowane sterowanie światłem (LUX lub Ciemno/Jasno)
+  name: Advanced Light Control (LUX or Dark/Bright)
   description: >
-    Steruje światłem na podstawie obecności, natężenia oświetlenia (zarówno czujników LUX,
-    jak i czujników tekstowych/binarnych typu Shelly ciemno/jasno) oraz harmonogramów.
-    Oferuje opóźnienie wyłączenia, detekcję ręcznego włączenia, maksymalny czas świecenia
-    z możliwością resetu wielu czujników oraz konfigurację zachowania przy niedostępnym czujniku światła.
+    Controls a light based on presence, illuminance (both LUX sensors and
+    text/binary sensors such as Shelly dark/bright), and schedules.
+    Offers turn-off delay, manual override detection, maximum on-time with
+    multi-sensor reset support, and configurable behavior when the light
+    sensor is unavailable.
   domain: automation
   input:
-    # --- ENCJE PODSTAWOWE ---
+    # --- CORE ENTITIES ---
     presence_sensor:
-      name: Czujniki obecności / ruchu (Binary Sensor)
-      description: Światło reaguje na dowolny wybrany czujnik wykrywający obecność (stan 'on').
+      name: Presence / Motion sensors (Binary Sensor)
+      description: The light reacts to any selected sensor detecting presence (state 'on').
       selector:
         entity:
           domain: binary_sensor
@@ -18,17 +19,17 @@ blueprint:
           multiple: true
 
     light_target:
-      name: Światło / Przełącznik
-      description: Docelowa encja światła lub włącznika.
+      name: Light / Switch
+      description: Target light or switch entity.
       selector:
         target:
           entity:
             domain: [light, switch]
 
-    # --- OPÓŹNIENIE WYŁĄCZENIA ---
+    # --- TURN-OFF DELAY ---
     off_delay:
-      name: Opóźnienie wyłączenia (sekundy)
-      description: Czas od momentu zaniku ruchu do faktycznego wyłączenia światła.
+      name: Turn-off delay (seconds)
+      description: Time after motion clears before the light actually turns off.
       default: 30
       selector:
         number:
@@ -37,27 +38,27 @@ blueprint:
           unit_of_measurement: "s"
           mode: box
 
-    # --- ZABLOKOWANIE PRZY MANUALNYM WŁĄCZENIU ---
+    # --- MANUAL OVERRIDE LOCK ---
     enable_manual_override:
-      name: Obsługa ręcznego włączenia (Blokada)
+      name: Enable manual override lock
       description: >
-        Jeśli włączysz tę opcję, ręczne włączenie światła (np. z przycisku/aplikacji)
-        zablokuje automatyczne gaszenie i sterowanie ruchem aż do ręcznego wyłączenia.
+        If enabled, manually turning on the light (e.g., from a button/app)
+        blocks automatic turn-off and motion control until turned off manually.
       default: false
       selector:
         boolean: {}
 
-    # --- MAKSYMALNY CZAS ŚWIECENIA I RESET CZUJNIKÓW ---
+    # --- MAXIMUM ON-TIME AND SENSOR RESET ---
     enable_max_time:
-      name: Ogranicz maksymalny czas włączenia
-      description: Zabezpieczenie przed ciągłym świeceniem (np. przy zaciętym czujniku mmWave).
+      name: Limit maximum on-time
+      description: Protection against lights staying on indefinitely (e.g., stuck mmWave sensor).
       default: false
       selector:
         boolean: {}
 
     max_on_time:
-      name: Maksymalny czas włączenia (minuty)
-      description: Czas, po którym światło zostanie bezwzględnie wyłączone.
+      name: Maximum on-time (minutes)
+      description: Time after which the light is unconditionally turned off.
       default: 60
       selector:
         number:
@@ -67,46 +68,46 @@ blueprint:
           mode: box
 
     sensor_reset_target:
-      name: Encje / Urządzenia do resetu (Opcjonalnie)
+      name: Entities / Devices to reset (Optional)
       description: >
-        Możesz wybrać wiele przycisków resetu (button) lub przełączników zasilania (switch)
-        czujników obecności. Automatyzacja wywoła reset na wszystkich wskazanych obiektach.
+        You can select multiple reset buttons (button) or power switches (switch)
+        for presence sensors. The automation will trigger reset on all specified targets.
       default: {}
       selector:
         target:
           entity:
             domain: [button, switch]
 
-    # --- REAKCJA NA OŚWIETLENIE (LUX LUB CIEMNO/JASNO) ---
+    # --- ILLUMINANCE CHECK (LUX OR DARK/BRIGHT) ---
     use_lux_check:
-      name: Sprawdzaj poziom oświetlenia przed włączeniem
-      description: Światło zapali się tylko wtedy, gdy w pomieszczeniu jest wystarczająco ciemno.
+      name: Check illuminance level before turning on
+      description: Turns the light on only when the room is dark enough.
       default: true
       selector:
         boolean: {}
 
     ignore_unavailable_lux:
-      name: Ignoruj czujnik oświetlenia, gdy jest niedostępny (nie zapalaj)
+      name: Block turning on when illuminance sensor is unavailable
       description: >
-        Włączone (domyślnie): gdy czujnik ma stan 'unavailable' lub 'unknown', światło NIE zapali się.
-        Wyłączone: przy niedostępnym czujniku światło zapali się na podstawie samego ruchu.
+        Enabled (default): when the sensor state is 'unavailable' or 'unknown', the light will NOT turn on.
+        Disabled: when the sensor is unavailable, the light turns on based on motion alone.
       default: true
       selector:
         boolean: {}
 
     illuminance_sensor:
-      name: Czujnik oświetlenia (LUX lub Ciemno/Jasno)
+      name: Illuminance sensor (LUX or Dark/Bright)
       description: >
-        Wybierz czujnik podający wartość w LUX (sensor) lub stan oświetlenia (sensor tekstowy
-        Shelly 'dark'/'twilight'/'bright' albo binary_sensor typu 'light').
+        Select a sensor reporting LUX values (sensor) or light state (Shelly text sensor
+        'dark'/'twilight'/'bright' or binary_sensor of class 'light').
       default: ""
       selector:
         entity:
           domain: [sensor, binary_sensor]
 
     illuminance_threshold:
-      name: Próg natężenia światła (tylko dla czujników LUX)
-      description: Ignorowane, jeśli wybrany czujnik podaje stan tekstowy (np. Shelly) lub binarny.
+      name: Illuminance threshold (LUX sensors only)
+      description: Ignored if the selected sensor reports a text state (e.g., Shelly) or binary state.
       default: 18
       selector:
         number:
@@ -116,89 +117,89 @@ blueprint:
           mode: slider
 
     shelly_dark_states:
-      name: Stany uznawane za "ciemno" (dla czujników tekstowych, np. Shelly)
+      name: States treated as "dark" (text sensors only, e.g., Shelly)
       description: >
-        Wybierz, przy jakich stanach tekstowych czujnika światło ma się włączać
-        (nie dotyczy czujników LUX oraz binary_sensor).
+        Select which text states allow the light to turn on
+        (does not apply to LUX sensors or binary_sensor entities).
       default: ["dark"]
       selector:
         select:
           multiple: true
           custom_value: true
           options:
-            - label: Ciemno (dark)
+            - label: Dark (dark)
               value: dark
-            - label: Półmrok (twilight)
+            - label: Twilight (twilight)
               value: twilight
 
-    # --- HARMONOGRAM 1 (Pon-Czw, Nie) ---
+    # --- SCHEDULE 1 (Mon-Thu, Sun) ---
     schedule_1_after:
-      name: "Harmonogram 1: Start"
+      name: "Schedule 1: Start"
       default: "06:00:00"
       selector:
         time: {}
 
     schedule_1_before:
-      name: "Harmonogram 1: Stop"
+      name: "Schedule 1: Stop"
       default: "23:00:00"
       selector:
         time: {}
 
     schedule_1_days:
-      name: "Harmonogram 1: Dni"
+      name: "Schedule 1: Days"
       default: [mon, tue, wed, thu, sun]
       selector:
         select:
           multiple: true
           options:
-            - label: Poniedziałek
+            - label: Monday
               value: mon
-            - label: Wtorek
+            - label: Tuesday
               value: tue
-            - label: Środa
+            - label: Wednesday
               value: wed
-            - label: Czwartek
+            - label: Thursday
               value: thu
-            - label: Piątek
+            - label: Friday
               value: fri
-            - label: Sobota
+            - label: Saturday
               value: sat
-            - label: Niedziela
+            - label: Sunday
               value: sun
 
-    # --- HARMONOGRAM 2 (Pt-Sob) ---
+    # --- SCHEDULE 2 (Fri-Sat) ---
     schedule_2_after:
-      name: "Harmonogram 2: Start"
+      name: "Schedule 2: Start"
       default: "07:00:00"
       selector:
         time: {}
 
     schedule_2_before:
-      name: "Harmonogram 2: Stop"
+      name: "Schedule 2: Stop"
       default: "00:00:00"
       selector:
         time: {}
 
     schedule_2_days:
-      name: "Harmonogram 2: Dni"
+      name: "Schedule 2: Days"
       default: [fri, sat]
       selector:
         select:
           multiple: true
           options:
-            - label: Poniedziałek
+            - label: Monday
               value: mon
-            - label: Wtorek
+            - label: Tuesday
               value: tue
-            - label: Środa
+            - label: Wednesday
               value: wed
-            - label: Czwartek
+            - label: Thursday
               value: thu
-            - label: Piątek
+            - label: Friday
               value: fri
-            - label: Sobota
+            - label: Saturday
               value: sat
-            - label: Niedziela
+            - label: Sunday
               value: sun
 
 mode: restart
@@ -246,7 +247,7 @@ trigger:
     id: lux_change
 
 action:
-  # 1. WŁĄCZENIE ŚWIATŁA PRZEZ CZUJNIK RUCHU
+  # 1. TURN ON LIGHT ON MOTION
   - if:
       - condition: template
         value_template: >
@@ -267,7 +268,7 @@ action:
       - action: homeassistant.turn_on
         target: !input light_target
 
-  # 2. PROCES WYŁĄCZANIA (Z UWZGLĘDNIENIEM OPÓŹNIENIA I STANU MANUALNEGO)
+  # 2. TURN-OFF SEQUENCE (WITH DELAY AND MANUAL OVERRIDE CHECK)
   - if:
       - condition: template
         value_template: >
@@ -291,7 +292,7 @@ action:
           - action: homeassistant.turn_off
             target: !input light_target
 
-  # 3. ZABEZPIECZENIE MAKSYMALNEGO CZASU ŚWIECENIA I RESET WIELU CZUJNIKÓW
+  # 3. MAXIMUM ON-TIME SAFETY AND MULTI-SENSOR RESET
   - if:
       - condition: template
         value_template: "{{ max_time_active }}"
@@ -301,17 +302,17 @@ action:
       - action: homeassistant.turn_off
         target: !input light_target
 
-      # Jeśli zdefiniowano jakiekolwiek cele do resetu:
+      # If any reset targets are defined:
       - if:
           - condition: template
             value_template: "{{ reset_target != {} }}"
         then:
-          # Naciśnij wszystkie encje typu button w ramach podanego celu
+          # Press all button entities within the specified target
           - action: button.press
             target: !input sensor_reset_target
             continue_on_error: true
 
-          # Wyłącz i włącz przełączniki zasilania (dla czujników odcinanych od prądu)
+          # Power-cycle switch entities (for sensors reset via power cutoff)
           - action: homeassistant.turn_off
             target: !input sensor_reset_target
             continue_on_error: true

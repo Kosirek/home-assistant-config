@@ -1,13 +1,13 @@
 blueprint:
-  name: Zaawansowany System Alarmowy z Kodem PIN
+  name: Advanced Alarm System with PIN Code
   description: >
-    Obsługuje 3 listy czujników, automatyczne uzbrajanie ze strefy oraz panel
-    alarmowy wymagający kodu PIN przy rozbrajaniu.
+    Supports 3 sensor lists, automatic arming/disarming from a zone, and an
+    alarm panel requiring a PIN code to disarm.
   domain: automation
   input:
-    # --- SEKCJA 1: CZUJNIKI ---
+    # --- SECTION 1: SENSORS ---
     door_window_sensors:
-      name: 1. Czujniki otwarcia (drzwi / okna)
+      name: 1. Opening sensors (doors / windows)
       default: []
       selector:
         entity:
@@ -15,7 +15,7 @@ blueprint:
           multiple: true
 
     motion_presence_sensors:
-      name: 2. Czujniki ruchu i obecności
+      name: 2. Motion and presence sensors
       default: []
       selector:
         entity:
@@ -23,44 +23,44 @@ blueprint:
           multiple: true
 
     camera_person_sensors:
-      name: 3. Czujniki wykrycia obecności na kamerach
+      name: 3. Camera person detection sensors
       default: []
       selector:
         entity:
           domain: binary_sensor
           multiple: true
 
-    # --- SEKCJA 2: CENTRALKA ALARMOWA I STREFA ---
+    # --- SECTION 2: ALARM PANEL AND ZONE ---
     alarm_panel:
-      name: Encja centralki alarmowej (Wymagana)
-      description: Wybierz encję alarm_control_panel.alarm_domowy utworzoną w configuration.yaml.
+      name: Alarm control panel entity (Required)
+      description: Select the alarm_control_panel.alarm_domowy entity configured in configuration.yaml.
       selector:
         entity:
           domain: alarm_control_panel
 
     tracked_device:
-      name: Urządzenie do automatycznego uzbrajania (Opcjonalne)
+      name: Device for automatic arming (Optional)
       default: ""
       selector:
         entity:
           domain: device_tracker
 
     home_zone:
-      name: Strefa domowa
+      name: Home zone
       default: zone.home
       selector:
         entity:
           domain: zone
 
-    # --- SEKCJA 3: POWIADOMIENIA ---
+    # --- SECTION 3: NOTIFICATIONS ---
     notify_services:
-      name: Lista usług powiadomień (urządzenia i e-mail)
+      name: Notification services list (devices and email)
       default: "notify.notify"
       selector:
         text:
 
     cooldown_seconds:
-      name: Odstęp między kolejnymi powiadomieniami (sekundy)
+      name: Delay between repeated notifications (seconds)
       default: 30
       selector:
         number:
@@ -70,7 +70,7 @@ blueprint:
           mode: box
 
     alarm_title:
-      name: Tytuł powiadomienia alarmowego
+      name: Alarm notification title
       default: "🚨 ALARM! Wykryto naruszenie!"
       selector:
         text:
@@ -90,7 +90,7 @@ variables:
   var_title: !input alarm_title
 
 trigger:
-  # 1. Naruszenie któregokolwiek z czujników
+  # 1. Any sensor triggered
   - platform: state
     entity_id: !input door_window_sensors
     to: "on"
@@ -104,12 +104,12 @@ trigger:
     to: "on"
     id: "breach"
 
-  # 2. Zmiana obecności w strefie
+  # 2. Zone presence change
   - platform: state
     entity_id: !input tracked_device
     id: "presence_change"
 
-  # 3. Rozbrojenie alarmu kodem PIN (natychmiast przerywa pętlę)
+  # 3. Alarm disarmed with PIN code (immediately stops the loop)
   - platform: state
     entity_id: !input alarm_panel
     to: "disarmed"
@@ -117,7 +117,7 @@ trigger:
 
 action:
   - choose:
-      # SCENARIUSZ A: Automatyczne uzbrajanie/rozbrajanie po strefie
+      # SCENARIO A: Automatic arming/disarming based on zone
       - conditions:
           - condition: trigger
             id: "presence_change"
@@ -125,7 +125,7 @@ action:
             value_template: "{{ var_device != '' and var_device is not none }}"
         sequence:
           - choose:
-              # Wyjście ze strefy -> Uzbrój
+              # Leaving zone -> Arm
               - conditions:
                   - condition: template
                     value_template: >
@@ -135,7 +135,7 @@ action:
                   - service: alarm_control_panel.alarm_arm_away
                     target:
                       entity_id: !input alarm_panel
-              # Powrót do strefy -> Rozbrój (wywołanie usługi z backendu omija konieczność wpisywania PINu na telefonie)
+              # Returning to zone -> Disarm (backend service call bypasses phone PIN entry)
               - conditions:
                   - condition: template
                     value_template: >
@@ -146,21 +146,21 @@ action:
                     target:
                       entity_id: !input alarm_panel
                     data:
-                      code: "1234" # <-- Wpisz ten sam PIN co w configuration.yaml, jeśli automatyczny powrót ma rozbrajać alarm
+                      code: "1234" # <-- Enter the same PIN as in configuration.yaml if automatic return should disarm the alarm
 
-      # SCENARIUSZ B: Naruszenie czujnika przy uzbrojonym alarmie
+      # SCENARIO B: Sensor breach while alarm is armed
       - conditions:
           - condition: trigger
             id: "breach"
           - condition: template
             value_template: "{{ states(var_alarm) in ['armed_away', 'armed_home', 'armed_night', 'triggered'] }}"
         sequence:
-          # Przełączenie centralki w stan wzbudzony (triggered)
+          # Switch alarm panel to triggered state
           - service: alarm_control_panel.alarm_trigger
             target:
               entity_id: !input alarm_panel
 
-          # Pętla powiadomień - działa dopóki centralka NIE zostanie rozbrojona kodem PIN
+          # Notification loop - runs until the alarm panel is disarmed with PIN code
           - repeat:
               while:
                 - condition: template

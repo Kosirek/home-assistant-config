@@ -1,49 +1,48 @@
 blueprint:
-  name: Sterowanie bramą wjazdową (Zbocza przycisków, Strefa, Czujniki stanu i przeszkód)
+  name: Entry Gate Control (Button Edges, Zone, Status & Obstacle Sensors)
   description: >
-    Wyzwala sterownik napędu bramy (encja light lub switch) na dowolnym zboczu
-    wybranych przycisków/przełączników (button, input_button, switch, light,
-    input_boolean, binary_sensor). Samo sterowanie silnikiem nie jest ograniczone
-    czasowo ani automatycznie wyłączane — po wyzwoleniu ignorowane są jedynie
-    kolejne zbocza przycisków/przełączników wyzwalających przez zadany czas
-    blokady (domyślnie 500 ms; Home Assistant obsługuje opóźnienia w ms).
+    Triggers the gate motor controller (light or switch entity) on any edge
+    of the selected buttons/switches (button, input_button, switch, light,
+    input_boolean, binary_sensor). Motor control itself is not time-limited
+    or automatically turned off — after triggering, only subsequent edges on
+    the triggering buttons/switches are ignored for the configured lockout
+    period (default 500 ms; Home Assistant supports millisecond delays).
 
-    Opcjonalnie obsługuje otwieranie przy wejściu urządzenia/osoby do strefy
-    oraz 3 czujniki binarne: otwarcia bramy, pełnego otwarcia bramy i obecności
-    obiektu w świetle bramy. Nie dodawaj encji wyjściowej silnika bramy do listy
-    przycisków wyzwalających.
+    Optionally supports opening when a device/person enters a zone, plus
+    3 binary sensors: gate open, gate fully open, and object in gate window.
+    Do not add the gate motor output entity to the triggering buttons list.
   domain: automation
   input:
-    # --- WYJŚCIE STERUJĄCE NAPĘDEM BRAMY ---
+    # --- GATE MOTOR CONTROL OUTPUT ---
     gate_motor_control:
-      name: Sterowanie silnikiem bramy (light lub switch)
+      name: Gate motor control (light or switch)
       description: >
-        Docelowa encja sterownika napędu bramy (domena light lub switch).
-        Brak ograniczeń czasowych i brak automatycznego wyłączania po stronie automatyzacji.
+        Target gate motor controller entity (light or switch domain).
+        No time limits and no automatic turn-off are applied by this automation.
       selector:
         entity:
           domain: [light, switch]
 
     motor_action:
-      name: Akcja na sterowniku bramy
+      name: Action on gate motor controller
       description: >
-        Określa, czy wyzwolenie ma włączyć encję silnika (turn_on), czy ją przełączyć (toggle).
+        Choose whether triggering should turn on the motor entity (turn_on) or toggle it (toggle).
       default: turn_on
       selector:
         select:
           options:
-            - label: Włącz (turn_on)
+            - label: Turn on (turn_on)
               value: turn_on
-            - label: Przełącz (toggle)
+            - label: Toggle (toggle)
               value: toggle
 
-    # --- WYZWALACZE: PRZYCISKI / PRZEŁĄCZNIKI ---
+    # --- TRIGGERS: BUTTONS / SWITCHES ---
     control_buttons_switches:
-      name: Przyciski / Przełączniki sterujące (dowolne zbocze)
+      name: Control buttons / switches (any edge)
       description: >
-        Brama zostanie wyzwolona na dowolnym zboczu (ON↔OFF) lub naciśnięciu
-        dowolnej z wybranych encji. Zabezpieczone przed fałszywym wyzwalaniem
-        przy zmianie atrybutów oraz przejściach z/do 'unknown'/'unavailable'.
+        Triggers the gate on any edge (ON↔OFF) or press of any selected entity.
+        Protected against false triggers from attribute-only changes and
+        transitions from/to 'unknown'/'unavailable'.
       default: []
       selector:
         entity:
@@ -51,10 +50,10 @@ blueprint:
           multiple: true
 
     trigger_lockout_ms:
-      name: Czas nieaktywności przycisków wyzwalających po wyzwoleniu (ms)
+      name: Triggering button/switch inactive period after trigger (ms)
       description: >
-        Przez ile milisekund po wyzwoleniu kolejne zbocza na przyciskach/przełącznikach
-        wyzwalających będą ignorowane (nie wpływa na dostępność ani stan sterownika silnika).
+        Milliseconds to ignore subsequent edges on the triggering buttons/switches
+        after triggering (does not affect the availability or state of the motor controller).
       default: 500
       selector:
         number:
@@ -64,62 +63,62 @@ blueprint:
           unit_of_measurement: ms
           mode: box
 
-    # --- OPCJONALNE WYZWALANIE ZE STREFY ---
+    # --- OPTIONAL ZONE ENTRY TRIGGER ---
     enable_zone_trigger:
-      name: Włącz otwieranie przy wejściu do strefy (Opcjonalnie)
+      name: Enable opening on zone entry (Optional)
       description: >
-        Gdy włączone, wejście wybranego urządzenia/osoby do strefy otworzy bramę
-        (nie wywoła impulsu, jeśli czujnik otwarcia lub pełnego otwarcia wskazuje ON).
+        When enabled, entering the selected zone with a tracked device/person
+        opens the gate (skipped if the gate open or fully open sensor is ON).
       default: false
       selector:
         boolean: {}
 
     entry_zone:
-      name: Strefa wjazdu (Opcjonalna)
+      name: Entry zone (Optional)
       description: >
-        Strefa, której przekroczenie ma wyzwolić otwarcie bramy. Dla stref
-        niestandardowych strefa nie powinna być pasywna (passive: false).
+        Zone whose entry triggers opening the gate. For custom zones, the zone
+        should not be passive (passive: false).
       default: ""
       selector:
         entity:
           domain: zone
 
     zone_devices:
-      name: Urządzenia / Osoby dla strefy (Opcjonalne)
+      name: Devices / Persons for zone trigger (Optional)
       description: >
-        Encje device_tracker lub person, których wejście do strefy wyzwoli bramę.
+        device_tracker or person entities whose entry into the zone triggers the gate.
       default: []
       selector:
         entity:
           domain: [device_tracker, person]
           multiple: true
 
-    # --- OPCJONALNE CZUJNIKI BINARNE BRAMY ---
+    # --- OPTIONAL GATE BINARY SENSORS ---
     gate_open_sensor:
-      name: "Czujnik 1: Brama otwarta (Opcjonalnie)"
+      name: "Sensor 1: Gate open (Optional)"
       description: >
-        Pojedynczy binary_sensor wskazujący, że brama jest otwarta (ON = otwarta,
-        OFF = zamknięta). Blokuje ponowne wyzwolenie ze strefy, gdy brama jest już otwarta.
+        Single binary_sensor indicating that the gate is open (ON = open,
+        OFF = closed). Prevents zone entry from triggering when the gate is already open.
       default: ""
       selector:
         entity:
           domain: binary_sensor
 
     gate_fully_open_sensor:
-      name: "Czujnik 2: Brama w pełni otwarta (Opcjonalnie)"
+      name: "Sensor 2: Gate fully open (Optional)"
       description: >
-        Pojedynczy binary_sensor wskazujący pełne otwarcie bramy (ON = w pełni otwarta).
-        Blokuje wyzwolenie ze strefy, gdy brama jest już w pełni otwarta.
+        Single binary_sensor indicating that the gate is fully open (ON = fully open).
+        Prevents zone entry from triggering when the gate is already fully open.
       default: ""
       selector:
         entity:
           domain: binary_sensor
 
     gate_obstacle_sensors:
-      name: "Czujnik 3: Obiekt w świetle bramy (Opcjonalnie)"
+      name: "Sensor 3: Object in gate window (Optional)"
       description: >
-        Lista czujników binary_sensor sygnalizujących obiekt w świetle bramy
-        (ON = wykryto obiekt na którymś z czujników).
+        List of binary_sensor entities signaling an object in the gate window
+        (ON = object detected by any sensor).
       default: []
       selector:
         entity:
@@ -127,19 +126,19 @@ blueprint:
           multiple: true
 
     obstacle_block_mode:
-      name: Zachowanie przy wykryciu obiektu w świetle bramy
+      name: Behavior when an object is detected in the gate window
       description: >
-        Określa, czy aktywny czujnik obiektu w świetle bramy ma blokować wyzwolenie
-        silnika bramy.
+        Controls whether an active object-in-gate-window sensor blocks triggering
+        the gate motor.
       default: when_open
       selector:
         select:
           options:
-            - label: Blokuj tylko gdy brama jest otwarta / w pełni otwarta (zalecane)
+            - label: Block only when gate is open / fully open (recommended)
               value: when_open
-            - label: Blokuj zawsze, gdy obiekt jest w świetle bramy
+            - label: Always block when an object is in the gate window
               value: always
-            - label: Nie blokuj (tylko monitoring / zabezpieczenie po stronie napędu)
+            - label: Do not block (monitoring only / handled by drive hardware)
               value: none
 
 mode: single
@@ -175,12 +174,12 @@ variables:
     {% endif %}
 
 trigger:
-  # Dowolne zbocze / naciśnięcie przycisków lub przełączników
+  # Any edge / press on control buttons or switches
   - trigger: state
     entity_id: !input control_buttons_switches
     id: button_edge
 
-  # Zmiana stanu urządzeń / osób dla opcjonalnego wyzwalania ze strefy
+  # State change on devices / persons for optional zone entry trigger
   - trigger: state
     entity_id: !input zone_devices
     id: zone_entry
@@ -190,7 +189,7 @@ condition:
     value_template: "{{ not is_obstacle_blocking }}"
   - condition: or
     conditions:
-      # 1. Prawidłowe zbocze przycisku / przełącznika
+      # 1. Valid button / switch edge
       - condition: and
         conditions:
           - condition: trigger
@@ -209,7 +208,7 @@ condition:
                 {{ trigger.from_state.state in ['on', 'off'] and trigger.to_state.state in ['on', 'off'] }}
               {% endif %}
 
-      # 2. Opcjonalne wejście urządzenia / osoby do strefy (tylko gdy brama nie jest już otwarta)
+      # 2. Optional device / person zone entry (only when gate is not already open)
       - condition: and
         conditions:
           - condition: trigger
@@ -235,7 +234,7 @@ action:
     target:
       entity_id: "{{ v_gate_motor }}"
 
-  # Blokada dotyczy wyłącznie kolejnych wyzwoleń przycisków/przełączników (mode: single)
+  # Lockout applies only to subsequent triggers from buttons/switches (mode: single)
   - if:
       - condition: template
         value_template: "{{ (v_lockout_ms | int(500)) > 0 }}"
