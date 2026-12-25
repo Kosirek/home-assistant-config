@@ -206,16 +206,11 @@ variables:
     {{ v_fully_open_sensor not in ['', [], none] and is_state(v_fully_open_sensor, 'on') }}
   is_object_in_window: >
     {{ (v_obstacle_sensors | length > 0) and (expand(v_obstacle_sensors) | selectattr('state', 'eq', 'on') | list | count > 0) }}
-  is_obstacle_blocking: >
-    {% if not is_object_in_window %}
-      false
-    {% elif v_obstacle_block_mode == 'always' %}
-      true
-    {% elif v_obstacle_block_mode == 'when_open' %}
-      {{ is_gate_open or is_gate_fully_open }}
-    {% else %}
-      false
-    {% endif %}
+  is_obstacle_blocking: >-
+    {{ is_object_in_window and (
+         v_obstacle_block_mode == 'always'
+         or (v_obstacle_block_mode == 'when_open' and (is_gate_open or is_gate_fully_open))
+       ) }}
 
 trigger:
   # Any edge / press on control buttons or switches
@@ -230,7 +225,7 @@ trigger:
 
 condition:
   - condition: template
-    value_template: "{{ not is_obstacle_blocking }}"
+    value_template: "{{ not (is_obstacle_blocking | bool(false)) }}"
   - condition: or
     conditions:
       # 1. Valid button / switch edge
@@ -262,7 +257,7 @@ condition:
           - condition: template
             value_template: "{{ v_enable_zone and v_zone not in ['', [], none] and (v_zone_devices | length > 0) }}"
           - condition: template
-            value_template: "{{ not is_gate_open and not is_gate_fully_open }}"
+            value_template: "{{ not (is_gate_open | bool(false)) and not (is_gate_fully_open | bool(false)) }}"
           - condition: template
             value_template: >
               {% if trigger.from_state is none or trigger.to_state is none %}
