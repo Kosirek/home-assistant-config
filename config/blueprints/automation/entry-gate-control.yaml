@@ -3,10 +3,12 @@ blueprint:
   description: >
     Triggers the gate motor controller (light or switch entity) on any edge
     of the selected buttons/switches (button, input_button, switch, light,
-    input_boolean, binary_sensor). Motor control itself is not time-limited
-    or automatically turned off — after triggering, only subsequent edges on
-    the triggering buttons/switches are ignored for the configured lockout
-    period (default 500 ms; Home Assistant supports millisecond delays).
+    input_boolean, binary_sensor). Supports either turning on or toggling the
+    motor control entity, with an optional duration for how long the motor
+    control switch stays enabled (0 ms = no automatic turn-off / revert).
+    Afterward, subsequent edges on the triggering buttons/switches are ignored
+    for the configured lockout period (default 500 ms; Home Assistant supports
+    millisecond delays).
 
     Optionally supports opening when a device/person enters a zone, plus
     3 binary sensors: gate open, gate fully open, and object in gate window.
@@ -18,7 +20,6 @@ blueprint:
       name: Gate motor control (light or switch)
       description: >
         Target gate motor controller entity (light or switch domain).
-        No time limits and no automatic turn-off are applied by this automation.
       selector:
         entity:
           domain: [light, switch]
@@ -35,6 +36,21 @@ blueprint:
               value: turn_on
             - label: Toggle (toggle)
               value: toggle
+
+    motor_on_duration_ms:
+      name: Motor control enabled duration (ms)
+      description: >
+        How long the motor control switch remains enabled before being turned off
+        (for turn_on) or toggled back (for toggle). Set to 0 to leave the motor
+        control entity unchanged (no automatic turn-off / revert).
+      default: 1000
+      selector:
+        number:
+          min: 0
+          max: 60000
+          step: 100
+          unit_of_measurement: ms
+          mode: box
 
     # --- TRIGGERS: BUTTONS / SWITCHES ---
     control_buttons_switches:
@@ -147,6 +163,7 @@ max_exceeded: silent
 variables:
   v_gate_motor: !input gate_motor_control
   v_motor_action: !input motor_action
+  v_motor_on_ms: !input motor_on_duration_ms
   v_lockout_ms: !input trigger_lockout_ms
   v_enable_zone: !input enable_zone_trigger
   v_zone: !input entry_zone
@@ -233,6 +250,17 @@ action:
   - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_on' }}"
     target:
       entity_id: "{{ v_gate_motor }}"
+
+  # Optional: keep motor control enabled for the configured duration, then turn off / toggle back
+  - if:
+      - condition: template
+        value_template: "{{ (v_motor_on_ms | int(0)) > 0 }}"
+    then:
+      - delay:
+          milliseconds: "{{ v_motor_on_ms | int(0) }}"
+      - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_off' }}"
+        target:
+          entity_id: "{{ v_gate_motor }}"
 
   # Lockout applies only to subsequent triggers from buttons/switches (mode: single)
   - if:
