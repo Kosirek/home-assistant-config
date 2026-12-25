@@ -1,0 +1,244 @@
+blueprint:
+  name: Sterowanie bramą wjazdową (Zbocza przycisków, Strefa, Czujniki stanu i przeszkód)
+  description: >
+    Wyzwala sterownik napędu bramy (encja light lub switch) na dowolnym zboczu
+    wybranych przycisków/przełączników (button, input_button, switch, light,
+    input_boolean, binary_sensor). Samo sterowanie silnikiem nie jest ograniczone
+    czasowo ani automatycznie wyłączane — po wyzwoleniu ignorowane są jedynie
+    kolejne zbocza przycisków/przełączników wyzwalających przez zadany czas
+    blokady (domyślnie 500 ms; Home Assistant obsługuje opóźnienia w ms).
+
+    Opcjonalnie obsługuje otwieranie przy wejściu urządzenia/osoby do strefy
+    oraz 3 czujniki binarne: otwarcia bramy, pełnego otwarcia bramy i obecności
+    obiektu w świetle bramy. Nie dodawaj encji wyjściowej silnika bramy do listy
+    przycisków wyzwalających.
+  domain: automation
+  input:
+    # --- WYJŚCIE STERUJĄCE NAPĘDEM BRAMY ---
+    gate_motor_control:
+      name: Sterowanie silnikiem bramy (light lub switch)
+      description: >
+        Docelowa encja sterownika napędu bramy (domena light lub switch).
+        Brak ograniczeń czasowych i brak automatycznego wyłączania po stronie automatyzacji.
+      selector:
+        entity:
+          domain: [light, switch]
+
+    motor_action:
+      name: Akcja na sterowniku bramy
+      description: >
+        Określa, czy wyzwolenie ma włączyć encję silnika (turn_on), czy ją przełączyć (toggle).
+      default: turn_on
+      selector:
+        select:
+          options:
+            - label: Włącz (turn_on)
+              value: turn_on
+            - label: Przełącz (toggle)
+              value: toggle
+
+    # --- WYZWALACZE: PRZYCISKI / PRZEŁĄCZNIKI ---
+    control_buttons_switches:
+      name: Przyciski / Przełączniki sterujące (dowolne zbocze)
+      description: >
+        Brama zostanie wyzwolona na dowolnym zboczu (ON↔OFF) lub naciśnięciu
+        dowolnej z wybranych encji. Zabezpieczone przed fałszywym wyzwalaniem
+        przy zmianie atrybutów oraz przejściach z/do 'unknown'/'unavailable'.
+      default: []
+      selector:
+        entity:
+          domain: [button, input_button, switch, input_boolean, binary_sensor, light]
+          multiple: true
+
+    trigger_lockout_ms:
+      name: Czas nieaktywności przycisków wyzwalających po wyzwoleniu (ms)
+      description: >
+        Przez ile milisekund po wyzwoleniu kolejne zbocza na przyciskach/przełącznikach
+        wyzwalających będą ignorowane (nie wpływa na dostępność ani stan sterownika silnika).
+      default: 500
+      selector:
+        number:
+          min: 0
+          max: 30000
+          step: 100
+          unit_of_measurement: ms
+          mode: box
+
+    # --- OPCJONALNE WYZWALANIE ZE STREFY ---
+    enable_zone_trigger:
+      name: Włącz otwieranie przy wejściu do strefy (Opcjonalnie)
+      description: >
+        Gdy włączone, wejście wybranego urządzenia/osoby do strefy otworzy bramę
+        (nie wywoła impulsu, jeśli czujnik otwarcia lub pełnego otwarcia wskazuje ON).
+      default: false
+      selector:
+        boolean: {}
+
+    entry_zone:
+      name: Strefa wjazdu (Opcjonalna)
+      description: >
+        Strefa, której przekroczenie ma wyzwolić otwarcie bramy. Dla stref
+        niestandardowych strefa nie powinna być pasywna (passive: false).
+      default: ""
+      selector:
+        entity:
+          domain: zone
+
+    zone_devices:
+      name: Urządzenia / Osoby dla strefy (Opcjonalne)
+      description: >
+        Encje device_tracker lub person, których wejście do strefy wyzwoli bramę.
+      default: []
+      selector:
+        entity:
+          domain: [device_tracker, person]
+          multiple: true
+
+    # --- OPCJONALNE CZUJNIKI BINARNE BRAMY ---
+    gate_open_sensor:
+      name: "Czujnik 1: Brama otwarta (Opcjonalnie)"
+      description: >
+        Pojedynczy binary_sensor wskazujący, że brama jest otwarta (ON = otwarta,
+        OFF = zamknięta). Blokuje ponowne wyzwolenie ze strefy, gdy brama jest już otwarta.
+      default: ""
+      selector:
+        entity:
+          domain: binary_sensor
+
+    gate_fully_open_sensor:
+      name: "Czujnik 2: Brama w pełni otwarta (Opcjonalnie)"
+      description: >
+        Pojedynczy binary_sensor wskazujący pełne otwarcie bramy (ON = w pełni otwarta).
+        Blokuje wyzwolenie ze strefy, gdy brama jest już w pełni otwarta.
+      default: ""
+      selector:
+        entity:
+          domain: binary_sensor
+
+    gate_obstacle_sensors:
+      name: "Czujnik 3: Obiekt w świetle bramy (Opcjonalnie)"
+      description: >
+        Lista czujników binary_sensor sygnalizujących obiekt w świetle bramy
+        (ON = wykryto obiekt na którymś z czujników).
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+          multiple: true
+
+    obstacle_block_mode:
+      name: Zachowanie przy wykryciu obiektu w świetle bramy
+      description: >
+        Określa, czy aktywny czujnik obiektu w świetle bramy ma blokować wyzwolenie
+        silnika bramy.
+      default: when_open
+      selector:
+        select:
+          options:
+            - label: Blokuj tylko gdy brama jest otwarta / w pełni otwarta (zalecane)
+              value: when_open
+            - label: Blokuj zawsze, gdy obiekt jest w świetle bramy
+              value: always
+            - label: Nie blokuj (tylko monitoring / zabezpieczenie po stronie napędu)
+              value: none
+
+mode: single
+max_exceeded: silent
+
+variables:
+  v_gate_motor: !input gate_motor_control
+  v_motor_action: !input motor_action
+  v_lockout_ms: !input trigger_lockout_ms
+  v_enable_zone: !input enable_zone_trigger
+  v_zone: !input entry_zone
+  v_zone_devices: !input zone_devices
+  v_open_sensor: !input gate_open_sensor
+  v_fully_open_sensor: !input gate_fully_open_sensor
+  v_obstacle_sensors: !input gate_obstacle_sensors
+  v_obstacle_block_mode: !input obstacle_block_mode
+
+  is_gate_open: >
+    {{ v_open_sensor not in ['', [], none] and is_state(v_open_sensor, 'on') }}
+  is_gate_fully_open: >
+    {{ v_fully_open_sensor not in ['', [], none] and is_state(v_fully_open_sensor, 'on') }}
+  is_object_in_window: >
+    {{ (v_obstacle_sensors | length > 0) and (expand(v_obstacle_sensors) | selectattr('state', 'eq', 'on') | list | count > 0) }}
+  is_obstacle_blocking: >
+    {% if not is_object_in_window %}
+      false
+    {% elif v_obstacle_block_mode == 'always' %}
+      true
+    {% elif v_obstacle_block_mode == 'when_open' %}
+      {{ is_gate_open or is_gate_fully_open }}
+    {% else %}
+      false
+    {% endif %}
+
+trigger:
+  # Dowolne zbocze / naciśnięcie przycisków lub przełączników
+  - trigger: state
+    entity_id: !input control_buttons_switches
+    id: button_edge
+
+  # Zmiana stanu urządzeń / osób dla opcjonalnego wyzwalania ze strefy
+  - trigger: state
+    entity_id: !input zone_devices
+    id: zone_entry
+
+condition:
+  - condition: template
+    value_template: "{{ not is_obstacle_blocking }}"
+  - condition: or
+    conditions:
+      # 1. Prawidłowe zbocze przycisku / przełącznika
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: button_edge
+          - condition: template
+            value_template: >
+              {% if trigger.from_state is none or trigger.to_state is none %}
+                false
+              {% elif trigger.to_state.state in ['unknown', 'unavailable'] %}
+                false
+              {% elif trigger.from_state.state == trigger.to_state.state %}
+                false
+              {% elif trigger.entity_id.startswith(('button.', 'input_button.')) %}
+                {{ trigger.from_state.state != 'unavailable' }}
+              {% else %}
+                {{ trigger.from_state.state in ['on', 'off'] and trigger.to_state.state in ['on', 'off'] }}
+              {% endif %}
+
+      # 2. Opcjonalne wejście urządzenia / osoby do strefy (tylko gdy brama nie jest już otwarta)
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: zone_entry
+          - condition: template
+            value_template: "{{ v_enable_zone and v_zone not in ['', [], none] and (v_zone_devices | length > 0) }}"
+          - condition: template
+            value_template: "{{ not is_gate_open and not is_gate_fully_open }}"
+          - condition: template
+            value_template: >
+              {% if trigger.from_state is none or trigger.to_state is none %}
+                false
+              {% elif trigger.from_state.state in ['unknown', 'unavailable'] or trigger.to_state.state in ['unknown', 'unavailable'] %}
+                false
+              {% else %}
+                {% set zone_name = state_attr(v_zone, 'friendly_name') %}
+                {% set target_states = ['home'] if v_zone == 'zone.home' else ([zone_name] if zone_name else []) %}
+                {{ trigger.to_state.state in target_states and trigger.from_state.state not in target_states }}
+              {% endif %}
+
+action:
+  - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_on' }}"
+    target:
+      entity_id: "{{ v_gate_motor }}"
+
+  # Blokada dotyczy wyłącznie kolejnych wyzwoleń przycisków/przełączników (mode: single)
+  - if:
+      - condition: template
+        value_template: "{{ (v_lockout_ms | int(500)) > 0 }}"
+    then:
+      - delay:
+          milliseconds: "{{ v_lockout_ms | int(500) }}"
