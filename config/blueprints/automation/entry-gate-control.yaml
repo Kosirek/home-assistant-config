@@ -79,6 +79,31 @@ blueprint:
           unit_of_measurement: ms
           mode: box
 
+    auto_off_trigger_input:
+      name: Auto turn off triggering input after delay
+      description: >
+        When enabled, if a triggering switch, light, or input_boolean transitions
+        to ON, the automation automatically turns it back OFF after the configured
+        delay below. Automated OFF transitions are ignored to prevent re-triggering.
+      default: false
+      selector:
+        boolean: {}
+
+    trigger_auto_off_ms:
+      name: Triggering input auto turn-off delay (ms)
+      description: >
+        Milliseconds after which the triggering input (switch, light, or input_boolean)
+        is turned back OFF when auto turn-off is enabled. Runs in parallel with motor
+        timing and lockout (so total single-mode lockout lasts until both finish).
+      default: 500
+      selector:
+        number:
+          min: 0
+          max: 60000
+          step: 100
+          unit_of_measurement: ms
+          mode: box
+
     # --- OPTIONAL ZONE ENTRY TRIGGER ---
     enable_zone_trigger:
       name: Enable opening on zone entry (Optional)
@@ -165,6 +190,8 @@ variables:
   v_motor_action: !input motor_action
   v_motor_on_ms: !input motor_on_duration_ms
   v_lockout_ms: !input trigger_lockout_ms
+  v_auto_off_trigger: !input auto_off_trigger_input
+  v_trigger_auto_off_ms: !input trigger_auto_off_ms
   v_enable_zone: !input enable_zone_trigger
   v_zone: !input entry_zone
   v_zone_devices: !input zone_devices
@@ -221,6 +248,8 @@ condition:
                 false
               {% elif trigger.entity_id.startswith(('button.', 'input_button.')) %}
                 {{ trigger.from_state.state != 'unavailable' }}
+              {% elif v_auto_off_trigger and trigger.entity_id.startswith(('switch.', 'light.', 'input_boolean.')) and trigger.to_state.state == 'off' and trigger.to_state.context.user_id is none and trigger.to_state.context.parent_id is not none %}
+                false
               {% else %}
                 {{ trigger.from_state.state in ['on', 'off'] and trigger.to_state.state in ['on', 'off'] }}
               {% endif %}
@@ -247,25 +276,47 @@ condition:
               {% endif %}
 
 action:
-  - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_on' }}"
-    target:
-      entity_id: "{{ v_gate_motor }}"
+  - parallel:
+      # Branch 1: Motor control (+ optional motor_on_duration_ms) + trigger lockout
+      - sequence:
+          - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_on' }}"
+            target:
+              entity_id: "{{ v_gate_motor }}"
 
-  # Optional: keep motor control enabled for the configured duration, then turn off / toggle back
-  - if:
-      - condition: template
-        value_template: "{{ (v_motor_on_ms | int(0)) > 0 }}"
-    then:
-      - delay:
-          milliseconds: "{{ v_motor_on_ms | int(0) }}"
-      - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_off' }}"
-        target:
-          entity_id: "{{ v_gate_motor }}"
+          # Optional: keep motor control enabled for the configured duration, then turn off / toggle back
+          - if:
+              - condition: template
+                value_template: "{{ (v_motor_on_ms | int(0)) > 0 }}"
+            then:
+              - delay:
+                  milliseconds: "{{ v_motor_on_ms | int(0) }}"
+              - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_off' }}"
+                target:
+                  entity_id: "{{ v_gate_motor }}"
 
-  # Lockout applies only to subsequent triggers from buttons/switches (mode: single)
-  - if:
-      - condition: template
-        value_template: "{{ (v_lockout_ms | int(500)) > 0 }}"
-    then:
-      - delay:
-          milliseconds: "{{ v_lockout_ms | int(500) }}"
+          # Lockout applies only to subsequent triggers from buttons/switches (mode: single)
+          - if:
+              - condition: template
+                value_template: "{{ (v_lockout_ms | int(500)) > 0 }}"
+            then:
+              - delay:
+                  milliseconds: "{{ v_lockout_ms | int(500) }}"
+
+      # Branch 2: Optional auto turn-off for the triggering input (switch / light / input_boolean)
+      - if:
+          - condition: template
+            value_template: >
+              {{ v_auto_off_trigger
+                 and trigger.id == 'button_edge'
+                 and trigger.to_state.state == 'on'
+                 and trigger.entity_id.startswith(('switch.', 'light.', 'input_boolean.')) }}
+        then:
+          - if:
+              - condition: template
+                value_template: "{{ (v_trigger_auto_off_ms | int(500)) > 0 }}"
+            then:
+              - delay:
+                  milliseconds: "{{ v_trigger_auto_off_ms | int(500) }}"
+          - action: homeassistant.turn_off
+            target:
+              entity_id: "{{ trigger.entity_id }}"
