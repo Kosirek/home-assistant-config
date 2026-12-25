@@ -71,7 +71,7 @@ blueprint:
 
     alarm_title:
       name: Alarm notification title
-      default: "🚨 ALARM! Wykryto naruszenie!"
+      default: "🚨 ALARM! Breach detected!"
       selector:
         text:
 
@@ -179,8 +179,8 @@ action:
                           title: "{{ var_title }}"
                           message: >
                             {% set active = expand(var_all_sensors) | selectattr('state', 'eq', 'on') | map(attribute='name') | list %}
-                            Naruszenie wykryte przez: {{ active | join(', ') }}.
-                            Czas: {{ now().strftime('%H:%M:%S') }}.
+                            Breach detected by: {{ active | join(', ') }}.
+                            Time: {{ now().strftime('%H:%M:%S') }}.
                           data:
                             ttl: 0
                             priority: high
