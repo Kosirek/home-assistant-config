@@ -274,20 +274,36 @@ action:
   - parallel:
       # Branch 1: Motor control (+ optional motor_on_duration_ms) + trigger lockout
       - sequence:
-          - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_on' }}"
-            target:
-              entity_id: "{{ v_gate_motor }}"
-
-          # Optional: keep motor control enabled for the configured duration, then turn off / toggle back
-          - if:
-              - condition: template
-                value_template: "{{ (v_motor_on_ms | int(0)) > 0 }}"
-            then:
-              - delay:
-                  milliseconds: "{{ v_motor_on_ms | int(0) }}"
-              - action: "{{ 'homeassistant.toggle' if v_motor_action == 'toggle' else 'homeassistant.turn_off' }}"
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ v_motor_action == 'toggle' }}"
+                sequence:
+                  - action: homeassistant.toggle
+                    target:
+                      entity_id: !input gate_motor_control
+                  - if:
+                      - condition: template
+                        value_template: "{{ (v_motor_on_ms | int(0)) > 0 }}"
+                    then:
+                      - delay:
+                          milliseconds: "{{ v_motor_on_ms | int(0) }}"
+                      - action: homeassistant.toggle
+                        target:
+                          entity_id: !input gate_motor_control
+            default:
+              - action: homeassistant.turn_on
                 target:
-                  entity_id: "{{ v_gate_motor }}"
+                  entity_id: !input gate_motor_control
+              - if:
+                  - condition: template
+                    value_template: "{{ (v_motor_on_ms | int(0)) > 0 }}"
+                then:
+                  - delay:
+                      milliseconds: "{{ v_motor_on_ms | int(0) }}"
+                  - action: homeassistant.turn_off
+                    target:
+                      entity_id: !input gate_motor_control
 
           # Lockout applies only to subsequent triggers from buttons/switches (mode: single)
           - if:
@@ -298,20 +314,21 @@ action:
                   milliseconds: "{{ v_lockout_ms | int(500) }}"
 
       # Branch 2: Optional auto turn-off for the triggering input (switch / light / input_boolean)
-      - if:
-          - condition: template
-            value_template: >
-              {{ v_auto_off_trigger
-                 and trigger.id == 'button_edge'
-                 and trigger.to_state.state == 'on'
-                 and trigger.entity_id.startswith(('switch.', 'light.', 'input_boolean.')) }}
-        then:
+      - sequence:
           - if:
               - condition: template
-                value_template: "{{ (v_trigger_auto_off_ms | int(500)) > 0 }}"
+                value_template: >
+                  {{ v_auto_off_trigger
+                     and trigger.id == 'button_edge'
+                     and trigger.to_state.state == 'on'
+                     and trigger.entity_id.startswith(('switch.', 'light.', 'input_boolean.')) }}
             then:
-              - delay:
-                  milliseconds: "{{ v_trigger_auto_off_ms | int(500) }}"
-          - action: homeassistant.turn_off
-            target:
-              entity_id: "{{ trigger.entity_id }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ (v_trigger_auto_off_ms | int(500)) > 0 }}"
+                then:
+                  - delay:
+                      milliseconds: "{{ v_trigger_auto_off_ms | int(500) }}"
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: "{{ trigger.entity_id }}"
