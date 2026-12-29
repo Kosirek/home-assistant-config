@@ -89,9 +89,9 @@ blueprint:
     ignore_unavailable_lux:
       name: Block turning on when illuminance sensor is unavailable
       description: >
-        Enabled (default): when the sensor state is 'unavailable' or 'unknown', the light will NOT turn on.
-        Disabled: when the sensor is unavailable, the light turns on based on motion alone.
-      default: true
+        Enabled: when the sensor state is 'unavailable' or 'unknown', the light will NOT turn on.
+        Disabled (default): when the sensor is unavailable, the light turns on based on motion alone.
+      default: false
       selector:
         boolean: {}
 
