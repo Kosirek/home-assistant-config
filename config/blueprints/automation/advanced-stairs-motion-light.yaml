@@ -1,0 +1,456 @@
+blueprint:
+  name: Advanced Stairs Motion Light (Switches, LUX & Schedule)
+  description: >
+    Combines switch-controlled and motion-controlled lighting with optional
+    illuminance checks, schedules, maximum on-time protection, and sensor resets.
+    Switch changes set the executor to the opposite of its current state.
+    Motion turns it on only when the configured illuminance and schedule checks
+    allow it. When all motion sensors are off, the executor turns off after the
+    settled delay. Manually turning the executor on or using a control switch to
+    turn it on enables the required manual-override helper; automatic shutoff
+    remains blocked until the executor is manually turned off.
+  domain: automation
+  input:
+    # --- CORE ENTITIES ---
+    presence_sensors:
+      name: Presence / motion sensors
+      description: Any selected sensor reporting on can turn on the executor.
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: [occupancy, motion]
+          multiple: true
+
+    light_executor:
+      name: Light executor
+      description: The single light or switch entity to control.
+      selector:
+        entity:
+          domain: [light, switch]
+
+    control_switches:
+      name: Control switches (Optional)
+      description: >
+        Any on/off state change sets the executor to the opposite of its current
+        state. These direct controls bypass illuminance and schedule checks.
+      default: []
+      selector:
+        entity:
+          domain: [switch, input_boolean]
+          multiple: true
+
+    manual_override_helper:
+      name: Manual override helper
+      description: >
+        Required input_boolean. It tracks a manual-on override until the
+        executor is turned off manually or through a control switch.
+      selector:
+        entity:
+          domain: input_boolean
+
+    settled_time:
+      name: Settled time (seconds)
+      description: Time after all motion sensors turn off before the executor turns off.
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+
+    # --- MAXIMUM ON-TIME AND SENSOR RESET ---
+    enable_max_time:
+      name: Limit maximum on-time
+      description: Protection against the executor staying on indefinitely.
+      default: false
+      selector:
+        boolean: {}
+
+    max_on_time:
+      name: Maximum on-time (minutes)
+      description: Time after which the executor is turned off regardless of motion or manual override.
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 720
+          unit_of_measurement: min
+          mode: box
+
+    sensor_reset_target:
+      name: Entities / devices to reset (Optional)
+      description: >
+        Optional buttons or switches to reset after the maximum on-time expires.
+      default: {}
+      selector:
+        target:
+          entity:
+            domain: [button, switch]
+
+    # --- ILLUMINANCE CHECK ---
+    use_lux_check:
+      name: Check illuminance before motion turns on the executor
+      description: Motion turns the executor on only when the room is dark enough.
+      default: true
+      selector:
+        boolean: {}
+
+    ignore_unavailable_lux:
+      name: Block motion turn-on when illuminance is unavailable
+      description: >
+        Enabled: unknown or unavailable illuminance blocks motion-based turn-on.
+        Disabled (default): motion can turn on the executor without illuminance.
+      default: false
+      selector:
+        boolean: {}
+
+    illuminance_sensor:
+      name: Illuminance sensor (Optional)
+      description: >
+        Sensor with a numeric LUX value, text state such as dark/twilight/bright,
+        or binary_sensor of class light.
+      default: ""
+      selector:
+        entity:
+          domain: [sensor, binary_sensor]
+
+    illuminance_threshold:
+      name: Illuminance threshold (LUX sensors only)
+      description: Ignored for text and binary sensors.
+      default: 18
+      selector:
+        number:
+          min: 0
+          max: 1000
+          unit_of_measurement: lx
+          mode: slider
+
+    shelly_dark_states:
+      name: Text states treated as dark
+      description: States that allow motion-based turn-on for text sensors.
+      default: ["dark"]
+      selector:
+        select:
+          multiple: true
+          custom_value: true
+          options:
+            - label: Dark (dark)
+              value: dark
+            - label: Twilight (twilight)
+              value: twilight
+
+    # --- SCHEDULE ---
+    use_schedule:
+      name: Restrict motion-based turn-on to a schedule
+      description: Disable for stairs lighting that should respond at any time.
+      default: true
+      selector:
+        boolean: {}
+
+    schedule_1_after:
+      name: "Schedule 1: Start"
+      default: "06:00:00"
+      selector:
+        time: {}
+
+    schedule_1_before:
+      name: "Schedule 1: Stop"
+      default: "23:00:00"
+      selector:
+        time: {}
+
+    schedule_1_days:
+      name: "Schedule 1: Days"
+      default: [mon, tue, wed, thu, sun]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+
+    schedule_2_after:
+      name: "Schedule 2: Start"
+      default: "07:00:00"
+      selector:
+        time: {}
+
+    schedule_2_before:
+      name: "Schedule 2: Stop"
+      default: "00:00:00"
+      selector:
+        time: {}
+
+    schedule_2_days:
+      name: "Schedule 2: Days"
+      default: [fri, sat]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+
+mode: restart
+max_exceeded: silent
+
+variables:
+  v_motion_sensors: !input presence_sensors
+  v_executor: !input light_executor
+  v_manual_helper: !input manual_override_helper
+  v_settled_time: !input settled_time
+  v_use_lux: !input use_lux_check
+  v_ignore_unavailable_lux: !input ignore_unavailable_lux
+  v_lux_sensor: !input illuminance_sensor
+  v_lux_limit: !input illuminance_threshold
+  v_dark_states: !input shelly_dark_states
+  v_use_schedule: !input use_schedule
+  v_schedule_1_after: !input schedule_1_after
+  v_schedule_1_before: !input schedule_1_before
+  v_schedule_1_days: !input schedule_1_days
+  v_schedule_2_after: !input schedule_2_after
+  v_schedule_2_before: !input schedule_2_before
+  v_schedule_2_days: !input schedule_2_days
+  v_max_time_active: !input enable_max_time
+  v_reset_target: !input sensor_reset_target
+  has_motion: >
+    {{ expand(v_motion_sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+  all_motion_off: >
+    {{ (v_motion_sensors | length > 0)
+       and (expand(v_motion_sensors) | selectattr('state', 'eq', 'off') | list | count
+            == (v_motion_sensors | length)) }}
+  manual_hold: "{{ is_state(v_manual_helper, 'on') }}"
+  is_dark_enough: >
+    {% if not v_use_lux %}
+      true
+    {% elif v_lux_sensor in ['', [], none] %}
+      {{ not v_ignore_unavailable_lux }}
+    {% else %}
+      {% set raw_state = states(v_lux_sensor) | lower %}
+      {% if raw_state in ['unknown', 'unavailable', 'none', ''] %}
+        {{ not v_ignore_unavailable_lux }}
+      {% elif v_lux_sensor.startswith('binary_sensor.') %}
+        {{ raw_state == 'off' }}
+      {% elif raw_state | is_number %}
+        {{ raw_state | float < v_lux_limit }}
+      {% else %}
+        {{ raw_state in (v_dark_states | map('lower') | list) }}
+      {% endif %}
+    {% endif %}
+  in_schedule: >
+    {% if not v_use_schedule %}
+      true
+    {% else %}
+      {% set current_time = now().strftime('%H:%M:%S') %}
+      {% set current_day = now().strftime('%a') | lower %}
+      {% set start_1 = v_schedule_1_after %}
+      {% set stop_1 = v_schedule_1_before %}
+      {% set start_2 = v_schedule_2_after %}
+      {% set stop_2 = v_schedule_2_before %}
+      {% set in_window_1 = (current_time >= start_1 and current_time < stop_1) if start_1 < stop_1 else (current_time >= start_1 or current_time < stop_1) %}
+      {% set in_window_2 = (current_time >= start_2 and current_time < stop_2) if start_2 < stop_2 else (current_time >= start_2 or current_time < stop_2) %}
+      {{ (current_day in v_schedule_1_days and in_window_1)
+         or (current_day in v_schedule_2_days and in_window_2) }}
+    {% endif %}
+
+trigger:
+  - trigger: state
+    entity_id: !input control_switches
+    id: control_switch
+  - trigger: state
+    entity_id: !input presence_sensors
+    id: motion_change
+  - trigger: state
+    entity_id: !input illuminance_sensor
+    not_to:
+      - "unknown"
+      - "unavailable"
+    id: illuminance_change
+  - trigger: state
+    entity_id: !input light_executor
+    id: executor_change
+  - trigger: state
+    entity_id: !input light_executor
+    to: "on"
+    for:
+      minutes: !input max_on_time
+    id: max_time_expired
+
+action:
+  - choose:
+      # Direct switch changes bypass the motion-only illuminance and schedule checks.
+      - conditions:
+          - condition: trigger
+            id: control_switch
+          - condition: template
+            value_template: >
+              {{ trigger.entity_id != v_executor
+                 and trigger.entity_id != v_manual_helper
+                 and trigger.from_state is not none
+                 and trigger.to_state is not none
+                 and trigger.from_state.state in ['on', 'off']
+                 and trigger.to_state.state in ['on', 'off']
+                 and trigger.from_state.state != trigger.to_state.state }}
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ is_state(v_executor, 'on') }}"
+            then:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: !input manual_override_helper
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: !input light_executor
+              - delay:
+                  seconds: "{{ v_settled_time | int(30) }}"
+              - if:
+                  - condition: template
+                    value_template: >
+                      {{ is_state(v_executor, 'off') and has_motion
+                         and is_dark_enough and in_schedule }}
+                then:
+                  - action: homeassistant.turn_on
+                    target:
+                      entity_id: !input light_executor
+            else:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: !input manual_override_helper
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: !input light_executor
+
+      # A manual executor change sets or clears the hold helper.
+      - conditions:
+          - condition: trigger
+            id: executor_change
+          - condition: template
+            value_template: >
+              {{ trigger.from_state is not none
+                 and trigger.to_state is not none
+                 and trigger.from_state.state != trigger.to_state.state
+                 and (trigger.to_state.context.user_id is not none
+                      or trigger.to_state.context.parent_id is none) }}
+          - condition: template
+            value_template: "{{ trigger.to_state.state == 'on' }}"
+        sequence:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: !input manual_override_helper
+
+      - conditions:
+          - condition: trigger
+            id: executor_change
+          - condition: template
+            value_template: >
+              {{ trigger.from_state is not none
+                 and trigger.to_state is not none
+                 and trigger.from_state.state != trigger.to_state.state
+                 and (trigger.to_state.context.user_id is not none
+                      or trigger.to_state.context.parent_id is none) }}
+          - condition: template
+            value_template: "{{ trigger.to_state.state == 'off' }}"
+        sequence:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: !input manual_override_helper
+          - delay:
+              seconds: "{{ v_settled_time | int(30) }}"
+          - if:
+              - condition: template
+                value_template: >
+                  {{ is_state(v_executor, 'off') and has_motion
+                     and is_dark_enough and in_schedule }}
+            then:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: !input light_executor
+
+      # Motion and illuminance changes may turn on the executor only when motion is active.
+      - conditions:
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: motion_change
+              - condition: trigger
+                id: illuminance_change
+          - condition: template
+            value_template: "{{ has_motion and not manual_hold and is_dark_enough and in_schedule }}"
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: !input light_executor
+
+      # Only an explicit all-off state starts the vacancy turn-off delay.
+      - conditions:
+          - condition: trigger
+            id: motion_change
+          - condition: template
+            value_template: "{{ all_motion_off and is_state(v_executor, 'on') and not manual_hold }}"
+        sequence:
+          - delay:
+              seconds: "{{ v_settled_time | int(30) }}"
+          - if:
+              - condition: template
+                value_template: >
+                  {{ all_motion_off and is_state(v_executor, 'on')
+                     and not is_state(v_manual_helper, 'on') }}
+            then:
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: !input light_executor
+
+      - conditions:
+          - condition: trigger
+            id: max_time_expired
+          - condition: template
+            value_template: "{{ v_max_time_active and is_state(v_executor, 'on') }}"
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: !input light_executor
+          - action: input_boolean.turn_off
+            target:
+              entity_id: !input manual_override_helper
+          - if:
+              - condition: template
+                value_template: "{{ v_reset_target != {} }}"
+            then:
+              - action: button.press
+                target: !input sensor_reset_target
+                continue_on_error: true
+              - action: homeassistant.turn_off
+                target: !input sensor_reset_target
+                continue_on_error: true
+              - delay:
+                  seconds: 3
+              - action: homeassistant.turn_on
+                target: !input sensor_reset_target
+                continue_on_error: true
+    default: []
