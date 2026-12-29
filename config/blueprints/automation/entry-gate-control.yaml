@@ -4,8 +4,9 @@ blueprint:
     Triggers the gate motor controller (light or switch entity) on any edge
     of the selected buttons/switches (button, input_button, switch, light,
     input_boolean, binary_sensor). Supports either turning on or toggling the
-    motor control entity, with an optional duration for how long the motor
-    control switch stays enabled (0 ms = no automatic turn-off / revert).
+    motor control entity, or pulsing it on for a configured duration before
+    turning it off. Turn-on and toggle actions also support an optional
+    duration (0 ms = no automatic turn-off / revert).
     Afterward, subsequent edges on the triggering buttons/switches are ignored
     for the configured lockout period (default 500 ms; Home Assistant supports
     millisecond delays).
@@ -27,7 +28,8 @@ blueprint:
     motor_action:
       name: Action on gate motor controller
       description: >
-        Choose whether triggering should turn on the motor entity (turn_on) or toggle it (toggle).
+        Choose whether triggering should turn on the motor entity (turn_on), toggle it (toggle),
+        or pulse it on for a set duration and then turn it off (pulse).
       default: turn_on
       selector:
         select:
@@ -36,17 +38,30 @@ blueprint:
               value: turn_on
             - label: Toggle (toggle)
               value: toggle
+            - label: Pulse (turn on, then off)
+              value: pulse
 
     motor_on_duration_ms:
       name: Motor control enabled duration (ms)
       description: >
-        How long the motor control switch remains enabled before being turned off
-        (for turn_on) or toggled back (for toggle). Set to 0 to leave the motor
-        control entity unchanged (no automatic turn-off / revert).
+        Optional duration before turn_on is turned off or toggle is toggled back.
+        Set to 0 to disable automatic turn-off / revert. Pulse uses its own duration below.
       default: 1000
       selector:
         number:
           min: 0
+          max: 60000
+          step: 100
+          unit_of_measurement: ms
+          mode: box
+
+    motor_pulse_duration_ms:
+      name: Motor pulse duration (ms)
+      description: How long pulse mode keeps the motor control enabled before turning it off.
+      default: 1000
+      selector:
+        number:
+          min: 100
           max: 60000
           step: 100
           unit_of_measurement: ms
@@ -189,6 +204,7 @@ variables:
   v_gate_motor: !input gate_motor_control
   v_motor_action: !input motor_action
   v_motor_on_ms: !input motor_on_duration_ms
+  v_motor_pulse_ms: !input motor_pulse_duration_ms
   v_lockout_ms: !input trigger_lockout_ms
   v_auto_off_trigger: !input auto_off_trigger_input
   v_trigger_auto_off_ms: !input trigger_auto_off_ms
@@ -291,6 +307,18 @@ action:
                       - action: homeassistant.toggle
                         target:
                           entity_id: !input gate_motor_control
+              - conditions:
+                  - condition: template
+                    value_template: "{{ v_motor_action == 'pulse' }}"
+                sequence:
+                  - action: homeassistant.turn_on
+                    target:
+                      entity_id: !input gate_motor_control
+                  - delay:
+                      milliseconds: "{{ v_motor_pulse_ms | int(1000) }}"
+                  - action: homeassistant.turn_off
+                    target:
+                      entity_id: !input gate_motor_control
             default:
               - action: homeassistant.turn_on
                 target:
