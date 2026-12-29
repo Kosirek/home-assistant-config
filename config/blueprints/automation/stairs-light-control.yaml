@@ -1,0 +1,177 @@
+blueprint:
+  name: Stairs Light Control (Switches & Motion)
+  description: >
+    Controls one light or switch from multiple manual switches and motion sensors.
+    Each valid switch state change sets the executor to the opposite of its current
+    state. Motion turns the executor on; when all selected motion sensors are off,
+    the executor turns off after the settled time. Manual executor changes also
+    use the settled time: a manual off delays motion-based reactivation, and a
+    manual on turns off after a settled period with no motion.
+    The manual-off delay is implemented in the automation and can be interrupted
+    by subsequent triggers.
+  domain: automation
+  input:
+    control_switches:
+      name: Control switches
+      description: Any on/off state change sets the executor to the opposite of its current state.
+      default: []
+      selector:
+        entity:
+          domain: [switch, input_boolean]
+          multiple: true
+
+    light_executor:
+      name: Light executor
+      description: The single light or switch entity to control.
+      selector:
+        entity:
+          domain: [light, switch]
+
+    motion_sensors:
+      name: Motion sensors
+      description: Motion or occupancy sensors that turn the executor on.
+      default: []
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: [motion, occupancy]
+          multiple: true
+
+    settled_time:
+      name: Settled time
+      description: >
+        Time to wait before turning off after motion clears, before motion can
+        reactivate the executor after a manual off, and before turning off after
+        a manual on when there is no motion.
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+
+mode: restart
+max_exceeded: silent
+
+variables:
+  v_executor: !input light_executor
+  v_motion_sensors: !input motion_sensors
+  v_settled_time: !input settled_time
+  has_motion: >
+    {{ expand(v_motion_sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+  all_motion_off: >
+    {{ (v_motion_sensors | length > 0)
+       and (expand(v_motion_sensors) | selectattr('state', 'eq', 'off') | list | count
+            == (v_motion_sensors | length)) }}
+
+trigger:
+  - trigger: state
+    entity_id: !input control_switches
+    id: control_switch
+  - trigger: state
+    entity_id: !input motion_sensors
+    id: motion
+  - trigger: state
+    entity_id: !input light_executor
+    id: executor
+
+action:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: control_switch
+          - condition: template
+            value_template: >
+              {{ trigger.entity_id != v_executor
+                 and trigger.from_state is not none
+                 and trigger.to_state is not none
+                 and trigger.from_state.state in ['on', 'off']
+                 and trigger.to_state.state in ['on', 'off']
+                 and trigger.from_state.state != trigger.to_state.state }}
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ is_state(v_executor, 'on') }}"
+            then:
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: !input light_executor
+            else:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: !input light_executor
+
+      - conditions:
+          - condition: trigger
+            id: motion
+          - condition: template
+            value_template: "{{ trigger.to_state is not none and trigger.to_state.state == 'on' and has_motion }}"
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: !input light_executor
+
+      - conditions:
+          - condition: trigger
+            id: motion
+          - condition: template
+            value_template: "{{ all_motion_off }}"
+          - condition: template
+            value_template: "{{ is_state(v_executor, 'on') }}"
+        sequence:
+          - delay:
+              seconds: "{{ v_settled_time | int(30) }}"
+          - if:
+              - condition: template
+                value_template: "{{ all_motion_off and is_state(v_executor, 'on') }}"
+            then:
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: !input light_executor
+
+      - conditions:
+          - condition: trigger
+            id: executor
+          - condition: template
+            value_template: >
+              {{ trigger.from_state is not none
+                 and trigger.to_state is not none
+                 and trigger.from_state.state != trigger.to_state.state
+                 and (trigger.to_state.context.user_id is not none
+                      or trigger.to_state.context.parent_id is none) }}
+          - condition: template
+            value_template: "{{ trigger.to_state.state == 'off' }}"
+        sequence:
+          - delay:
+              seconds: "{{ v_settled_time | int(30) }}"
+          - if:
+              - condition: template
+                value_template: "{{ is_state(v_executor, 'off') and has_motion }}"
+            then:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: !input light_executor
+
+      - conditions:
+          - condition: trigger
+            id: executor
+          - condition: template
+            value_template: >
+              {{ trigger.from_state is not none
+                 and trigger.to_state is not none
+                 and trigger.from_state.state != trigger.to_state.state
+                 and (trigger.to_state.context.user_id is not none
+                      or trigger.to_state.context.parent_id is none) }}
+          - condition: template
+            value_template: "{{ trigger.to_state.state == 'on' }}"
+        sequence:
+          - delay:
+              seconds: "{{ v_settled_time | int(30) }}"
+          - if:
+              - condition: template
+                value_template: "{{ all_motion_off and is_state(v_executor, 'on') }}"
+            then:
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: !input light_executor
