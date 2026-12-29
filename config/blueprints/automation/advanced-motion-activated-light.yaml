@@ -132,6 +132,34 @@ blueprint:
             - label: Twilight (twilight)
               value: twilight
 
+    # --- STALE LUX PROTECTION (E.G., SHELLY BLU MOTION) ---
+    use_sun_fallback_for_stale_lux:
+      name: Fall back to Sun elevation when illuminance reading is stale
+      description: >
+        Useful for battery sensors (e.g., Shelly BLU Motion) that only update lux
+        on motion events. If the target light is currently OFF and the lux sensor
+        has not updated since the light turned off (meaning its reading was taken
+        while the light was ON), fall back to checking sun.sun elevation instead
+        of blocking on the stale high-lux value.
+      default: false
+      selector:
+        boolean: {}
+
+    sun_elevation_threshold:
+      name: Sun elevation threshold for stale-lux fallback (°)
+      description: >
+        Used only when stale-lux fallback is active. Treated as dark when
+        sun.sun elevation is at or below this angle (0° = horizon / sunset,
+        e.g. 3–6° for earlier dusk indoors).
+      default: 0
+      selector:
+        number:
+          min: -18
+          max: 30
+          step: 1
+          unit_of_measurement: "°"
+          mode: slider
+
     # --- SCHEDULE 1 (Mon-Thu, Sun) ---
     schedule_1_after:
       name: "Schedule 1: Start"
@@ -207,16 +235,51 @@ max_exceeded: silent
 
 variables:
   motion_sensors: !input presence_sensor
+  target_lights: !input light_target
   use_lux: !input use_lux_check
   ignore_unavail: !input ignore_unavailable_lux
   lux_sensor: !input illuminance_sensor
   lux_limit: !input illuminance_threshold
   dark_states: !input shelly_dark_states
+  use_sun_fallback: !input use_sun_fallback_for_stale_lux
+  sun_elev_limit: !input sun_elevation_threshold
   manual_override: !input enable_manual_override
   max_time_active: !input enable_max_time
   max_time_min: !input max_on_time
   reset_target: !input sensor_reset_target
   delay_sec: !input off_delay
+  is_lux_stale: >
+    {% if not use_sun_fallback or lux_sensor in ['', [], none] %}
+      false
+    {% else %}
+      {% set lux_obj = states[lux_sensor] %}
+      {% if lux_obj is none or lux_obj.last_updated is none %}
+        false
+      {% else %}
+        {% set ns = namespace(ids=[]) %}
+        {% if target_lights is mapping %}
+          {% set e = target_lights.get('entity_id', []) %}
+          {% set ns.ids = ns.ids + ([e] if e is string else (e | list)) %}
+          {% set d = target_lights.get('device_id', []) %}
+          {% for dev in ([d] if d is string else (d | list)) %}
+            {% set ns.ids = ns.ids + (device_entities(dev) | select('match', '^(light|switch)\\.') | list) %}
+          {% endfor %}
+          {% set a = target_lights.get('area_id', []) %}
+          {% for area in ([a] if a is string else (a | list)) %}
+            {% set ns.ids = ns.ids + (area_entities(area) | select('match', '^(light|switch)\\.') | list) %}
+          {% endfor %}
+        {% endif %}
+        {% set unique_ids = ns.ids | unique | list %}
+        {% set light_objs = expand(unique_ids) if unique_ids | length > 0 else [] %}
+        {% set off_lights = light_objs | selectattr('state', 'eq', 'off') | list %}
+        {% if light_objs | length > 0 and (off_lights | length == light_objs | length) %}
+          {% set latest_off = (off_lights | map(attribute='last_changed') | list | max) %}
+          {{ lux_obj.last_updated < latest_off }}
+        {% else %}
+          false
+        {% endif %}
+      {% endif %}
+    {% endif %}
   is_dark_enough: >
     {% if not use_lux %}
       true
@@ -229,7 +292,12 @@ variables:
       {% elif lux_sensor.startswith('binary_sensor.') %}
         {{ raw_state == 'off' }}
       {% elif raw_state | is_number %}
-        {{ raw_state | float < lux_limit }}
+        {% if is_lux_stale | bool(false) %}
+          {% set sun_elev = state_attr('sun.sun', 'elevation') %}
+          {{ sun_elev is not none and (sun_elev | float) <= (sun_elev_limit | float) }}
+        {% else %}
+          {{ raw_state | float < lux_limit }}
+        {% endif %}
       {% else %}
         {{ raw_state in (dark_states | map('lower') | list) }}
       {% endif %}
@@ -253,7 +321,7 @@ action:
         value_template: >
           {{ expand(motion_sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}
       - condition: template
-        value_template: "{{ is_dark_enough }}"
+        value_template: "{{ is_dark_enough | bool(false) }}"
       - condition: or
         conditions:
           - condition: time
